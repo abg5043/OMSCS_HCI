@@ -1,0 +1,661 @@
+import { completeRange, defaultMonth, isoDay, nightsIn, rangeLabel, sharedTravelWindows, sharedMaxNights, utcDay, stayTotal, legacyWindows } from "./dates.mjs";
+import {
+  amenities, emptyResponse, groupSize, initialSaved, listings, neighborhoods, sleepingOptions, starterResponses, upgradeResponse,
+} from "./data.mjs";
+import { labelForArea, rankListings, usd } from "./match.mjs";
+
+const shape = {
+  back: '<path d="m14.5 5-7 7 7 7"/>',
+  chevron: '<path d="m6 9 6 6 6-6"/>',
+  compass: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z"/>',
+  door: '<path d="M5 21V3h14v18M8 21V5l8 2v14M13 13h.01M3 21h18"/>',
+  doubleBed: '<path d="M3 19v-8h18v8M4 11V5h16v6M6 11V8h5v3m2 0V8h5v3M3 16h18"/>',
+  snow: '<path d="M12 2v20M3.4 7l17.2 10M3.4 17 20.6 7M9 4l3 3 3-3M9 20l3-3 3 3"/>',
+  tv: '<rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8m-4-3v3"/>',
+  paw: '<path d="M7 15q5-9 10 0c4 6-2 6-5 4-4 2-9 2-5-4Z"/><ellipse cx="5" cy="10" rx="2" ry="3"/><ellipse cx="10" cy="6" rx="2" ry="3"/><ellipse cx="16" cy="6" rx="2" ry="3"/><ellipse cx="20" cy="11" rx="2" ry="3"/>',
+  coffee: '<path d="M3 8h13v6a6 6 0 0 1-6 6H9a6 6 0 0 1-6-6Zm13 1h2a3 3 0 0 1 0 6h-2M3 22h16M7 3v2m5-2v2"/>',
+  share: '<path d="M12 15V3m-4 4 4-4 4 4M6 11H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-1"/>',
+  pin: '<path d="M20 10c0 5-8 11-8 11s-8-6-8-11a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/><circle cx="9" cy="7" r="4"/>',
+  heart: '<path d="M20.8 4.7a5.5 5.5 0 0 0-7.8 0l-1 1-1-1a5.5 5.5 0 1 0-7.8 7.8l1 1 7.8 7.3 7.8-7.3 1-1a5.5 5.5 0 0 0 0-7.8Z"/>',
+  like: '<path d="M7 10v11m0-11 4-7c.5-1 2.3-.7 2.7.3.6 1.4.3 3.2-.2 5.7h5a2.5 2.5 0 0 1 2.4 3l-1.5 6a3.9 3.9 0 0 1-3.8 3H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Z"/>',
+  dislike: '<path d="M7 14V3m0 11 4 7c.5 1 2.3.7 2.7-.3.6-1.4.3-3.2-.2-5.7h5a2.5 2.5 0 0 0 2.4-3l-1.5-6A3.9 3.9 0 0 0 15.6 3H5a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2Z"/>',
+  check: '<path d="m5 12 4 4L19 6"/>',
+  close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4m8-4v4M3 10h18m-13 6h2m4 0h2"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  wifi: '<path d="M3 9a14 14 0 0 1 18 0m-15 3a9 9 0 0 1 12 0m-9 3a4.5 4.5 0 0 1 6 0m-3 3h.01"/>',
+  car: '<path d="m5 10 2-5h10l2 5m-16 6v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4H3Zm2 0v3m14-3v3M7 13h.01m10 0h.01"/>',
+  kitchen: '<path d="M5 3v6a3 3 0 0 0 6 0V3m-3 0v18m11 0V3c-2 1-4 4-4 8v2h4"/>',
+  laundry: '<rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="13" r="4"/><path d="M7 6h.01m3 0h.01"/>',
+  desk: '<path d="M3 12h18v3H3zm2 3v5m14-5v5m-9-8V5h8v7"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2m-7-3 1.5-1.5m11-11L19 5M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19"/>',
+  bed: '<path d="M3 18V8m18 10v-5a2 2 0 0 0-2-2H3m0 5h18M6 11V8h5v3"/>',
+  link: '<path d="M10 13a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-2 2m3 5a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l2-2"/>',
+};
+
+const icon = (name, size = 20) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${shape[name]}</svg>`;
+const main = document.querySelector("#main");
+const sheet = document.querySelector("#sheet");
+const notice = document.querySelector("#notice");
+const resetButton = document.querySelector(".reset-demo");
+const storageKey = "weekender-seattle-v1";
+const defaults = { response: null, saved: initialSaved, savedDates: {}, votes: {}, tripDates: null };
+let state = readState();
+let activeTab = "saved";
+let draft;
+let step = 0;
+let previousFocus;
+let afterClose;
+let noticeTimer;
+
+
+
+function readState() {
+  try {
+    const saved = { ...structuredClone(defaults), ...JSON.parse(localStorage.getItem(storageKey)) };
+    if (saved.response) saved.response = upgradeResponse(saved.response);
+    if (!saved.tripDates && saved.weekend) saved.tripDates = legacyWindows[saved.weekend] ?? null;
+    delete saved.weekend;
+    delete saved.showMatches;
+    return saved;
+  } catch {
+    return structuredClone(defaults);
+  }
+}
+
+function storeState() {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(state));
+  } catch {
+    // Changes remain available for the current visit when storage is blocked.
+  }
+}
+
+function flash(message) {
+  window.clearTimeout(noticeTimer);
+  notice.textContent = message;
+  notice.classList.add("visible");
+  noticeTimer = window.setTimeout(() => notice.classList.remove("visible"), 2500);
+}
+
+function trip() {
+  const responses = state.response ? [...starterResponses, state.response] : starterResponses;
+  const groupWindows = sharedTravelWindows(responses);
+  return { responses, groupWindows, maxNights: sharedMaxNights(responses) };
+}
+
+function stayRows(tab, dateFilter, preferences = trip()) {
+  const onSaved = tab === "saved";
+  const candidates = listings.filter(listing => state.saved.includes(listing.id) === onSaved);
+  return rankListings(candidates, {
+    ...preferences, dateFilter, savedDates: onSaved ? state.savedDates : null,
+  });
+}
+
+function findStayRow(id) {
+  const tab = state.saved.includes(id) ? "saved" : "discover";
+  return stayRows(tab, state.tripDates).find(({ listing }) => listing.id === id);
+}
+
+function avatar(person, size = "") {
+  if (starterResponses.some((traveler) => traveler.name === person.name)) {
+    return `<img class="avatar ${size}" src="./assets/${person.name.toLowerCase()}.jpg" alt="">`;
+  }
+  return `<span class="avatar ${person.color} ${size}" aria-hidden="true">${person.initials}</span>`;
+}
+
+function renderPage(focus) {
+  const preferences = trip();
+  const { responses, maxNights } = preferences;
+  const allAnswered = Boolean(state.response);
+  const hasGroupDates = sharedTravelWindows(responses, state.tripDates).length > 0;
+  const onSaved = activeTab === "saved";
+  const rows = stayRows(activeTab, state.tripDates, preferences);
+  resetButton.hidden = JSON.stringify(state) === JSON.stringify(defaults);
+
+  main.innerHTML = `
+    <div class="wishlist-header">
+      <section class="trip-heading" aria-labelledby="trip-title">
+        <h1 id="trip-title">Seattle weekend</h1>
+        <div class="trip-meta">
+          <button data-action="trip-dates" class="trip-facts">Filter by dates${state.tripDates ? " · " + rangeLabel(state.tripDates) : ""}</button>
+          <span class="stay-meta">${groupSize} guests</span>
+          <button data-action="trip" class="avatar-stack group-avatars" aria-label="View the four travelers">${responses.map((person) => avatar(person)).join("")}${allAnswered ? "" : '<span class="avatar waiting" aria-hidden="true">Y</span>'}</button>
+        </div>
+      </section>
+      <section class="group-panel" aria-labelledby="planner-title">
+        <div class="group-copy">
+          <h2 id="planner-title" class="screen-reader-only">Group preferences</h2>
+          <p class="group-status">${responses.length} of ${groupSize} travelers responded</p>
+        </div>
+        <button class="button button-primary" data-action="${allAnswered ? "quiz" : "find"}">${allAnswered ? "Edit preferences" : "Find a property"}</button>
+      </section>
+    </div>
+
+    <section class="stays-section" aria-labelledby="stays-title">
+      <div class="stays-heading">
+        <div>
+          <h2 id="stays-title" tabindex="-1">${onSaved ? "Saved stays" : "Discover more stays"}</h2>
+          <p>${rows.length} ${rows.length === 1 ? "place" : "places"}${rows.length > 1 && rows.some(row => row.score) ? " · Ranked by group match" : ""}</p>
+        </div>
+        <div class="view-switch" aria-label="Stays to show">
+          <button data-action="tab" data-id="saved" aria-pressed="${activeTab === "saved"}">Saved</button>
+          <button data-action="tab" data-id="discover" aria-pressed="${activeTab === "discover"}">Discover</button>
+        </div>
+      </div>
+      ${!hasGroupDates ? `<div class="date-conflict" role="status">
+        <p>These dates don’t work for everyone.</p>
+        ${state.response ? '<button class="button button-outline button-small" data-action="edit-dates">Edit my travel dates</button>' : ""}
+      </div>` : ""}
+      ${rows.length ? `<div class="stays-grid">${rows.map(listingCard).join("")}</div>` : emptyState(state.saved.length > 0, maxNights)}
+    </section>`;
+
+  if (focus) {
+    const button = [...main.querySelectorAll("[data-action]")].find((element) => element.dataset.action === focus.action &&
+      element.dataset.id === focus.id && element.dataset.value === focus.value);
+    (button ?? main.querySelector("#stays-title")).focus({ preventScroll: true });
+  }
+}
+
+function emptyState(savedExcludedByDates, maxNights) {
+  if (activeTab === "saved" && savedExcludedByDates) {
+    return '<div class="empty-state"><h3>No saved stays available for these dates</h3><p>Change or clear the date filter to see more stays.</p></div>';
+  }
+  if (activeTab === "discover" && maxNights && state.response) {
+    return '<div class="empty-state"><h3>No new stays match the group</h3><button class="button button-outline button-small" data-action="edit-length">Edit trip length</button></div>';
+  }
+  return activeTab === "saved"
+    ? '<div class="empty-state"><h3>No saved stays</h3><p>Save a place to compare it with the group.</p></div>'
+    : '<div class="empty-state"><h3>No new stays match the group</h3><p>Discover requires every traveler’s must-haves and shared dates.</p></div>';
+}
+
+function listingCard({ listing, dates, options, score }, index) {
+  const isSaved = state.saved.includes(listing.id);
+  const vote = state.votes[listing.id];
+  const displayTotal = score?.total ?? stayTotal(listing, dates);
+  const otherDates = isSaved ? [] : options.filter(option => option.start !== dates.start || option.end !== dates.end);
+  const beds = listing.rooms.reduce((count, room) => count + room.length, 0);
+
+  return `<article class="stay-card">
+    <div class="stay-photo-wrap">
+      <button class="stay-photo" data-action="detail" data-id="${listing.id}" aria-label="View ${listing.name}">
+        <img src="./assets/${listing.id}.jpg" alt="${listing.photo}" loading="${index < 3 ? "eager" : "lazy"}" width="1000" height="710">
+      </button>
+      <button class="save-stay ${isSaved ? "is-saved" : ""}" data-action="save" data-id="${listing.id}" aria-pressed="${isSaved}" aria-label="${isSaved ? "Remove" : "Save"} ${listing.name} ${isSaved ? "from" : "to"} wishlist">${icon("heart", 19)}</button>
+    </div>
+    <div class="stay-content">
+      <div class="stay-topline">
+        <h3><button class="stay-title" data-action="detail" data-id="${listing.id}">${listing.type.replace("Entire ", "").replace(/^./, letter => letter.toUpperCase())} in ${labelForArea(listing.area)}</button></h3>
+        <span class="rating" aria-label="Rated ${listing.rating} out of five">★ ${listing.rating}</span>
+      </div>
+      <p class="stay-meta"><button class="listing-name" data-action="detail" data-id="${listing.id}">${listing.name}</button></p>
+      <p class="stay-meta">${beds} beds · ${listing.rooms.length} bedrooms</p>
+      <p class="stay-meta stay-dates">${rangeLabel(dates)}</p>
+      <div class="price-row">
+        <p class="stay-price">${priceText(displayTotal, dates)}</p>
+        ${otherDates.length ? `<button type="button" class="button button-outline button-small date-options-button" data-action="toggle-date-options" aria-controls="date-options-${listing.id}" aria-expanded="false">${icon("calendar", 17)}<span>Other dates</span>${icon("chevron", 14)}</button>` : ""}
+      </div>
+      ${otherDates.length ? `<ul class="other-dates" id="date-options-${listing.id}" hidden>${otherDates.map(option => `<li>${rangeLabel(option)} · ${priceText(stayTotal(listing, option), option)}</li>`).join("")}</ul>` : ""}
+      ${score ? matchAccordion(score, listing.id) : ""}
+      ${isSaved ? `<div class="feedback-panel">
+        <div class="feedback-bar"><span>${listing.comments.length} ${listing.comments.length === 1 ? "note" : "notes"}</span>
+          <div class="votes" aria-label="Votes for ${listing.name}">
+            <button data-action="vote" data-id="${listing.id}" data-value="up" aria-label="Vote up on ${listing.name}" aria-pressed="${vote === "up"}">👍 ${listing.up + Number(vote === "up")}</button>
+            <button data-action="vote" data-id="${listing.id}" data-value="down" aria-label="Vote down on ${listing.name}" aria-pressed="${vote === "down"}">👎 ${listing.down + Number(vote === "down")}</button>
+          </div>
+        </div>
+        ${listing.comments.map(([name, note]) => `<div class="stay-note">${avatar(starterResponses.find(person => person.name === name))}<div><strong>${name}</strong><p>${note}</p></div></div>`).join("")}
+      </div>` : ""}
+    </div>
+  </article>`;
+}
+
+function priceText(total, range) {
+  if (total === null) return "Unavailable for these dates";
+  const nights = nightsIn(range);
+  return `<strong>${usd.format(total)}</strong> total for ${nights} ${nights === 1 ? "night" : "nights"}`;
+}
+
+function openSheet(content, focusHeading = true) {
+  if (!sheet.open) {
+    previousFocus = document.activeElement;
+    sheet.showModal();
+    document.body.classList.add("modal-open");
+  }
+  sheet.innerHTML = content;
+  if (focusHeading) { sheet.scrollTop = 0; sheet.querySelector("#sheet-title").focus({preventScroll:true}); }
+}
+
+function sheetHeader(title, progress = "") {
+  return `<header class="sheet-header">
+    ${progress ? `<div class="quiz-toolbar">${step > 0 ? '<button class="round-nav" type="button" aria-label="Back" data-action="back">' + icon("back") + '</button>' : ""}<span class="step-label">${progress}</span></div>` : ""}
+    <button class="close-button" type="button" aria-label="Close" data-action="close">${icon("close", 21)}</button>
+    <h2 id="sheet-title" tabindex="-1">${title}</h2>
+  </header>`;
+}
+
+function showEntry() {
+  openSheet(`${sheetHeader("Find a place to stay")}
+    <div class="sheet-body entry-body">
+      <p class="sheet-intro">Complete a brief survey to find places to stay that work for the group.</p>
+      <div class="entry-status">
+        <div class="avatar-stack">${starterResponses.map((person) => avatar(person, "large")).join("")}<span class="avatar waiting large" aria-hidden="true">Y</span></div>
+        <div><strong>3 of 4 travelers responded</strong></div>
+      </div>
+    </div>
+    <div class="sheet-footer entry-actions">
+      <button class="button button-primary" data-action="quiz">Add my preferences <span>${icon("clock", 15)} 1 min</span></button>
+      <button class="button button-outline" data-action="matches">See matches so far</button>
+    </div>`);
+}
+
+const steps = [
+  { key: "budget", title: "What’s your max budget?" },
+  { key: "sleep", title: "Sleeping preferences" },
+  { key: "amenities", title: "What amenities would you prefer?" },
+  { key: "areas", title: "Where would you like to stay?" },
+  { key: "maxNights", title: "How many nights can you stay?" },
+  { key: "dates", title: "When can you travel?" },
+];
+
+
+let calendarRange, calendarMonth, calendarContext;
+
+function setCalendar(range, context) {
+  calendarRange = { start: range?.start || "", end: range?.end || "" };
+  calendarMonth = calendarRange.start.slice(0, 7) || defaultMonth;
+  calendarContext = context;
+}
+
+function startQuiz(startAt = 0) {
+  draft = structuredClone(state.response ?? emptyResponse);
+  draft.neutral ??= [];
+  setCalendar(draft.dates[0] ?? state.tripDates, "quiz");
+  step = startAt;
+  drawQuiz();
+}
+
+function canContinue() {
+  const key = steps[step].key;
+  if (key === "budget") return Number.isInteger(draft.budget) && draft.budget > 0 && draft.budget <= 99999;
+  if (key === "dates") return completeRange(calendarRange);
+  if (key === "areas") return draft.areas.length > 0;
+  if (key === "maxNights") return Number.isSafeInteger(draft.maxNights) && draft.maxNights > 0;
+  const options = key === "sleep" ? sleepingOptions : amenities;
+  return draft[key].length > 0 || options.some(({id}) => draft.neutral.includes(id));
+}
+
+function drawQuiz(focusSelector) {
+  const question = steps[step];
+  openSheet(`${sheetHeader(question.title, `Question ${step + 1} of ${steps.length}`)}
+    <div class="step-track" aria-hidden="true">${steps.map((_, index) => `<span class="${index <= step ? "step-filled" : ""}"></span>`).join("")}</div>
+    <form id="quiz" class="quiz-form">
+      <div class="sheet-body question-body">${questionInput(question.key)}</div>
+      <div class="sheet-footer question-actions">
+        <button type="button" class="button button-outline skip-question" data-action="skip">No preference</button>
+        <button class="button button-primary" type="submit" ${canContinue() ? "" : "disabled"}>${step === steps.length - 1 ? "See matches" : "Continue"}</button>
+      </div>
+    </form>`, !focusSelector);
+  if (focusSelector) sheet.querySelector(focusSelector)?.focus({ preventScroll: true });
+}
+
+function questionInput(key) {
+  if (key === "budget") return `
+    <label for="budget" class="input-label">Maximum per person</label>
+    <div class="budget-input"><span aria-hidden="true">$</span><input id="budget" name="budget" type="number" inputmode="numeric" min="1" max="99999" step="1" required placeholder="250" value="${draft.budget ?? ""}"><span>USD</span></div>`;
+
+  if (key === "sleep" || key === "amenities") {
+    const options = key === "sleep" ? sleepingOptions : amenities;
+    return `<div class="priority-rows">${options.map(item => {
+      let level = "none";
+      if (draft[key].includes(item.id)) level = draft.mustHave.includes(item.id) ? "must" : "prefer";
+      return `<fieldset class="priority-row"><legend>${icon(item.icon, 22)} ${item.label}</legend><div class="segments">
+      ${[["must","Must have"],["prefer","Preferred"],["none","No preference"]].map(([value, label]) =>
+        `<label><input type="radio" name="${item.id}" value="${value}" data-ranking="${key}" ${level === value ? "checked" : ""}><span>${label}</span></label>`).join("")}
+      </div></fieldset>`;
+    }).join("")}</div>${key === "sleep" ? '<p id="sleep-error" class="result-missed" role="alert"></p>' : ""}`;
+  }
+  if (key === "areas") return `
+    <div class="neighborhood-map" role="group" aria-label="Seattle neighborhoods">
+      <img src="./assets/seattle-map.webp" alt="" width="562" height="605">
+      ${neighborhoods.map(area => `<button type="button" class="map-marker" style="--x:${area.x}%;--y:${area.y}%" data-action="area" data-id="${area.id}" aria-pressed="${draft.areas.includes(area.id)}">${area.label}</button>`).join("")}
+      <a class="map-credit" href="https://www.arcgis.com/home/item.html?id=30e5fe3149c34df1ba922e6f5bbf808f" target="_blank" rel="noopener noreferrer">Esri, USGS &amp; contributors</a>
+    </div>
+    ${draft.areas.length ? `<fieldset class="area-priority">
+      <legend class="screen-reader-only">Location flexibility</legend>
+      <label><input type="radio" name="area-priority" value="prefer" ${draft.mustHave.includes("areas") ? "" : "checked"}>
+        <span>${icon("compass", 18)} Prefer these areas</span></label>
+      <label><input type="radio" name="area-priority" value="must" ${draft.mustHave.includes("areas") ? "checked" : ""}>
+        <span>${icon("pin", 18)} Stay in these areas</span></label>
+    </fieldset>` : ""}`;
+  if (key === "maxNights") return `
+    <label for="maxNights" class="input-label">Maximum nights</label>
+    <div class="budget-input"><input id="maxNights" name="maxNights" type="number" inputmode="numeric" min="1" step="1" required value="${draft.maxNights ?? ""}"></div>`;
+  return calendar();
+}
+
+const dayName = new Intl.DateTimeFormat("en-US",{weekday:"long",month:"long",day:"numeric",year:"numeric",timeZone:"UTC"});
+const monthName = new Intl.DateTimeFormat("en-US",{month:"long",year:"numeric",timeZone:"UTC"});
+const savedDateMark = '<span class="availability-saved" aria-hidden="true"></span>';
+const discoverDateMark = '<span class="availability-discover" aria-hidden="true"></span>';
+
+function calendarAvailability(day, { current, outside }) {
+  const faded = Boolean(outside && (day < calendarRange.start || day > calendarRange.end));
+  const { saved, discover } = faded ? outside : current;
+  const coversDay = ({ dates }) => dates.start <= day && day <= dates.end;
+  const savedCount = saved.filter(coversDay).length;
+  const discoverCount = discover.filter(coversDay).length;
+  return {
+    label: faded && (savedCount || discoverCount)
+      ? `, outside selected dates with ${savedCount} Saved and ${discoverCount} Discover stays`
+      : `, on ${savedCount} Saved and ${discoverCount} Discover cards`,
+    marks: `<span class="day-availability" data-faded="${faded}">${savedCount ? savedDateMark : ""}${discoverCount ? discoverDateMark : ""}</span>`,
+  };
+}
+
+function calendar(availabilityPreview = null) {
+  const first = utcDay(calendarMonth + "-01");
+  const count = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  const {start, end} = calendarRange;
+  const display = day => day ? utcDay(day).toLocaleDateString("en-US", {month:"short", day:"numeric", timeZone:"UTC"}) : "Add date";
+  const days = Array.from({length:count}, (_, i) => {
+    const day = calendarMonth + "-" + String(i + 1).padStart(2, "0");
+    const availability = availabilityPreview ? calendarAvailability(day, availabilityPreview) : null;
+    return `<button type="button" class="day" data-action="day" data-id="${day}" aria-label="${dayName.format(utcDay(day))}${availability?.label ?? ""}" aria-pressed="${day === start || day === end}" data-inside="${day > start && day < end}">
+      ${i + 1}${availability?.marks ?? ""}</button>`;
+  });
+  return `<div class="calendar">
+    <div class="range-summary" aria-live="polite"><div><small>Earliest arrival</small><strong>${display(start)}</strong></div><div><small>Latest departure</small><strong>${display(end)}</strong></div></div>
+    <div class="month-bar"><button class="round-nav" type="button" data-action="month" data-value="-1" aria-label="Previous month">${icon("back")}</button>
+    <strong aria-live="polite">${monthName.format(first)}</strong><button class="round-nav forward" type="button" data-action="month" data-value="1" aria-label="Next month">${icon("back")}</button></div>
+    <div class="month-grid">${["Su","Mo","Tu","We","Th","Fr","Sa"].map(day => `<span class="weekday">${day}</span>`).join("")}
+    ${"<span></span>".repeat(first.getUTCDay())}${days.join("")}</div>
+    ${availabilityPreview ? `<div class="calendar-legend"><span>${savedDateMark} Saved cards</span>
+      <span>${discoverDateMark} Discover stays</span></div>` : ""}</div>`;
+}
+
+function drawTripDates(focusSelector) {
+  const selected = completeRange(calendarRange);
+  const range = selected ? calendarRange : null;
+  const preferences = trip();
+  const rowsFor = dateFilter => ({ saved: stayRows("saved", dateFilter, preferences), discover: stayRows("discover", dateFilter, preferences) });
+  const current = rowsFor(range);
+  const outside = selected ? rowsFor(null) : null;
+  const count = current[activeTab].length;
+  const buttonLabel = selected ? `Show ${count} ${count === 1 ? "stay" : "stays"}` : "Show stays";
+  openSheet(`${sheetHeader("Filter by dates")}<div class="sheet-body"><p class="calendar-hint">Show stays that fit entirely within your travel window.</p>${calendar({ current, outside })}</div>
+  <div class="sheet-footer question-actions"><button class="button button-outline" data-action="clear-dates">Clear dates</button>
+  <button class="button button-primary" data-action="apply-dates" ${selected ? "" : "disabled"}>${buttonLabel}</button></div>`, !focusSelector);
+  if (focusSelector) sheet.querySelector(focusSelector)?.focus({preventScroll:true});
+}
+
+function redrawCalendar(selector) {
+  if (calendarContext === "quiz") drawQuiz(selector);
+  else drawTripDates(selector);
+}
+
+function advance(skip = false) {
+  const key = steps[step].key;
+  if (skip) {
+    if (key === "sleep" || key === "amenities") {
+      const ids = (key === "sleep" ? sleepingOptions : amenities).map(item => item.id);
+      draft.mustHave = draft.mustHave.filter(id => !ids.includes(id));
+      draft.neutral = draft.neutral.filter(id => !ids.includes(id));
+    }
+    if (key === "areas") draft.mustHave = draft.mustHave.filter(id => id !== "areas");
+    draft[key] = structuredClone(emptyResponse[key]);
+  } else {
+    if (!canContinue()) return;
+    if (key === "dates") draft.dates = [{ ...calendarRange }];
+  }
+
+  if (step < steps.length - 1) {
+    step++;
+    drawQuiz();
+  } else {
+    if (!skip) state.tripDates = {...calendarRange};
+    state.response = draft;
+    showResults();
+  }
+}
+
+function showResults() {
+  activeTab = "discover";
+  storeState();
+  renderPage();
+  afterClose = () => {
+    const heading = main.querySelector("#stays-title");
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView({ block: "nearest", behavior: "instant" });
+  };
+  sheet.close();
+}
+
+function showListing(listing) {
+  openSheet(`${sheetHeader(listing.name)}
+    <div class="sheet-body"><p>In Airbnb, this would open the full listing.</p></div>
+    <div class="sheet-footer detail-footer"><button class="button button-primary" data-action="close">Back to wishlist</button></div>`);
+}
+
+function matchAccordion(score, listingId) {
+  const responseCount = score.people.length;
+  const pending = groupSize - responseCount;
+  const allMatched = score.matched === responseCount;
+  return `<details class="card-match">
+    <summary class="match-pill ${allMatched ? "match-all" : ""}">
+      ${icon(allMatched ? "check" : "users", 16)}<span>Works for ${allMatched ? responseCount : `${score.matched} of ${responseCount}`} travelers${pending ? ` · ${pending} hasn’t answered` : ""}</span>
+      <span class="match-chevron">${icon("chevron", 15)}</span>
+    </summary>
+    <div class="match-travelers">
+      ${score.people.map(result => travelerMatchRow(result, listingId)).join("")}
+      ${pending ? `<div class="match-traveler-row">${avatar(emptyResponse)}<strong>You</strong><span class="match-status">Haven’t answered yet</span></div>` : ""}
+    </div>
+  </details>`;
+}
+
+function travelerMatchRow({ person, requirements, preferences }, listingId) {
+  const missing = requirements.find(item => !item.met);
+  const mismatch = missing ?? preferences.find(item => !item.met);
+  const hasCriteria = requirements.length || preferences.length || person.dates.length || person.maxNights;
+  let status = hasCriteria ? "Everything matches" : "No preferences set";
+  if (mismatch) {
+    const isYou = person.name === "You";
+    const verb = missing ? (isYou ? "Need" : "Needs") : (isYou ? "Prefer" : "Prefers");
+    status = mismatch.summary ?? `${verb} ${mismatch.phrase}`;
+  }
+  const tone = missing ? "result-missed" : mismatch || !hasCriteria ? "" : "result-met";
+  const row = `${avatar(person)}<strong>${person.name}</strong><span class="match-status ${tone}">${status}</span>`;
+  if (!requirements.length && !preferences.length) return `<div class="match-traveler-row">${row}</div>`;
+
+  const mustHaves = [...requirements].sort((a, b) => Number(a.met) - Number(b.met));
+  return `<details class="traveler-detail" name="travelers-${listingId}">
+    <summary class="match-traveler-row">${row}<span class="match-chevron">${icon("chevron", 14)}</span></summary>
+    <div class="traveler-breakdown">
+      ${mustHaves.length ? `<h4>Must-haves</h4>${mustHaves.map(resultItem).join("")}` : ""}
+      ${preferences.length ? `<h4>Preferences</h4>${preferences.map(resultItem).join("")}` : ""}
+    </div>
+  </details>`;
+}
+
+function resultItem(item) {
+  return `<div class="result-item"><span class="${item.met ? "result-met" : "result-missed"}">${icon(item.met ? "check" : "close", 15)}<span class="screen-reader-only">${item.met ? "Met" : "Missed"}</span></span><div><strong>${item.label}</strong> <span>${item.detail}</span></div></div>`;
+}
+
+function showShare() {
+  openSheet(`${sheetHeader("Share Seattle weekend")}
+    <div class="sheet-body"><p class="sheet-intro">Send the link so someone else can try the Seattle demo. Each visitor starts with their own copy of the wishlist.</p>
+      <label class="input-label" for="share-link">Wishlist link</label><input class="share-input" id="share-link" type="url" readonly>
+    </div>
+    <div class="sheet-footer detail-footer"><button class="button button-primary" data-action="copy">${icon("link", 18)}Copy link</button></div>`);
+  sheet.querySelector("#share-link").value = location.origin + location.pathname;
+}
+
+async function copyLink() {
+  const field = sheet.querySelector("#share-link");
+  try {
+    await navigator.clipboard.writeText(field.value);
+    const button = sheet.querySelector('[data-action="copy"]');
+    if (button) button.innerHTML = `${icon("check", 18)}Link copied`;
+  } catch {
+    field.focus();
+    field.select();
+  }
+}
+
+document.addEventListener("submit", (event) => {
+  if (event.target.id !== "quiz") return;
+  event.preventDefault();
+  advance();
+});
+
+document.addEventListener("input", (event) => {
+  const field = event.target;
+  if (field.id === "budget") {
+    draft.budget = field.value && field.validity.valid ? field.valueAsNumber : null;
+  } else if (field.id === "maxNights") {
+    draft.maxNights = field.validity.valid && Number.isSafeInteger(field.valueAsNumber) ? field.valueAsNumber : null;
+  } else if (field.dataset.ranking) {
+    const key = field.dataset.ranking, id = field.name;
+    if (key === "sleep") {
+      const error = sheet.querySelector("#sleep-error");
+      const current = sleepingOptions.find(option => draft.mustHave.includes(option.id));
+      if (field.value === "must" && current && current.id !== id) {
+        field.checked = false;
+        const previous = draft.sleep.includes(id) ? "prefer" : "none";
+        field.closest("fieldset").querySelector(`[value="${previous}"]`).checked = true;
+        error.textContent = "Only one must-have allowed.";
+        return;
+      }
+      error.textContent = "";
+    }
+    draft[key] = draft[key].filter(item => item !== id);
+    draft.mustHave = draft.mustHave.filter(item => item !== id);
+    draft.neutral = draft.neutral.filter(item => item !== id);
+    if (field.value === "none") draft.neutral.push(id);
+    else draft[key].push(id);
+    if (field.value === "must") draft.mustHave.push(id);
+  } else if (field.name === "area-priority") {
+    draft.mustHave = draft.mustHave.filter(item => item !== "areas");
+    if (field.value === "must") draft.mustHave.push("areas");
+  } else return;
+  sheet.querySelector('[type="submit"]').disabled = !canContinue();
+});
+
+document.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-action]");
+  if (!button) return;
+  const { action, id, value } = button.dataset;
+  switch (action) {
+    case "overview":
+      openSheet(`${sheetHeader("Wishlists")}<div class="sheet-body"><button class="overview-trip" data-action="close"><img src="./assets/capitol-hill.jpg" alt=""><span><strong>Seattle weekend</strong><small>${state.saved.length} saved stays</small></span></button></div>`);
+      break;
+    case "options":
+      openSheet(`${sheetHeader("Wishlist options")}<div class="sheet-body wishlist-menu"><button class="button button-outline" data-action="share">Share wishlist</button><button class="button button-outline" data-action="trip">Trip details</button></div>`);
+      break;
+    case "trip":
+      openSheet(`${sheetHeader("Trip details")}<div class="sheet-body"><p>Seattle, Washington · ${state.tripDates ? rangeLabel(state.tripDates) + " · " : ""}4 guests</p><div class="travelers-list">${[...starterResponses, state.response ?? emptyResponse].map(person => `<div>${avatar(person)}<strong>${person.name}</strong><span>${person.name === "You" && !state.response ? "Response pending" : "Responded"}</span></div>`).join("")}</div></div><div class="sheet-footer detail-footer"><button class="button button-primary" data-action="quiz">${state.response ? "Edit my preferences" : "Add my preferences"}</button></div>`);
+      break;
+    case "find": showEntry(); break;
+    case "close": sheet.close(); break;
+    case "quiz": startQuiz(); break;
+    case "edit-dates": startQuiz(steps.length - 1); break;
+    case "edit-length": startQuiz(steps.findIndex(question => question.key === "maxNights")); break;
+    case "matches": showResults(); break;
+    case "skip": advance(true); break;
+    case "back": step--; drawQuiz(); break;
+    case "area":
+      draft.areas = draft.areas.includes(id) ? draft.areas.filter(item => item !== id) : [...draft.areas, id];
+      if (!draft.areas.length) draft.mustHave = draft.mustHave.filter(item => item !== "areas");
+      drawQuiz(`[data-action="area"][data-id="${id}"]`);
+      break;
+    case "trip-dates":
+      setCalendar(state.tripDates, "trip");
+      drawTripDates();
+      break;
+    case "month": {
+      const month = utcDay(calendarMonth + "-01");
+      month.setUTCMonth(month.getUTCMonth() + Number(value));
+      calendarMonth = isoDay(month).slice(0,7);
+      redrawCalendar(`[data-action="month"][data-value="${value}"]`);
+      break;
+    }
+    case "day":
+      if (!calendarRange.start || calendarRange.end || id <= calendarRange.start) calendarRange = { start: id, end: "" };
+      else calendarRange.end = id;
+      redrawCalendar(`[data-action="day"][data-id="${id}"]`);
+      break;
+    case "clear-dates":
+    case "apply-dates":
+      if (action === "apply-dates" && !completeRange(calendarRange)) break;
+      state.tripDates = action === "apply-dates" ? { ...calendarRange } : null;
+      storeState();
+      renderPage();
+      afterClose = () => main.querySelector('[data-action="trip-dates"]').focus({ preventScroll: true });
+      sheet.close();
+      break;
+    case "tab":
+      activeTab = id;
+      renderPage();
+      main.querySelector("#stays-title").focus();
+      break;
+    case "toggle-date-options": {
+      const dates = document.getElementById(button.getAttribute("aria-controls"));
+      dates.hidden = !dates.hidden;
+      button.setAttribute("aria-expanded", String(!dates.hidden));
+      break;
+    }
+    case "detail": {
+      const listing = listings.find(item => item.id === id);
+      if (listing) showListing(listing);
+      break;
+    }
+    case "save": {
+      const wasSaved = state.saved.includes(id);
+      if (wasSaved) {
+        state.saved = state.saved.filter(item => item !== id);
+        delete state.savedDates[id];
+      } else {
+        const row = findStayRow(id);
+        if (!row) break;
+        state.saved.push(id);
+        state.savedDates[id] = row.dates;
+      }
+      storeState();
+      renderPage(button.dataset);
+      flash(wasSaved ? "Removed from wishlist" : "Saved to wishlist");
+      break;
+    }
+    case "vote":
+      state.votes[id] = state.votes[id] === value ? null : value;
+      storeState();
+      renderPage(button.dataset);
+      break;
+    case "reset":
+      state = structuredClone(defaults);
+      activeTab = "saved";
+      storeState();
+      renderPage({ action: "find" });
+      window.scrollTo({ top: 0, behavior: "instant" });
+      flash("Demo reset");
+      break;
+    case "share": showShare(); break;
+    case "copy": copyLink(); break;
+  }
+});
+
+sheet.addEventListener("click", (event) => {
+  if (event.target !== sheet) return;
+  const rect = sheet.getBoundingClientRect();
+  if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) sheet.close();
+});
+sheet.addEventListener("close", () => {
+  document.body.classList.remove("modal-open");
+  if (afterClose) afterClose();
+  else if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
+  else main.querySelector("#stays-title")?.focus({ preventScroll: true });
+  afterClose = null;
+});
+
+renderPage();

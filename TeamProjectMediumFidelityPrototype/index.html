@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="description" content="Plan a Seattle weekend together. Compare saved stays against your group's dates and must-haves.">
+  <title>Team Project Medium-Fidelity Prototype</title>
+  <link rel="icon" href="./assets/symbol.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <a href="#main" class="skip-link">Skip to wishlist</a>
+  <header class="site-header">
+    <div class="site-header-inner">
+      <button class="wishlist-back" data-action="overview" aria-label="View wishlists"><img src="./assets/wordmark.svg" alt="Airbnb" width="102" height="32"><span aria-hidden="true">‹</span></button>
+      <button class="button button-small button-outline share-button" type="button" aria-label="Wishlist options" data-action="options"><span aria-hidden="true">•••</span></button>
+    </div>
+  </header>
+  <main id="main" tabindex="-1"></main>
+  <footer class="site-footer">
+    <div class="site-footer-inner">
+      <span>Independent concept prototype. Unaffiliated with Airbnb. Stays and prices are fictional.</span>
+      <button class="reset-demo" type="button" data-action="reset" hidden>Reset demo</button>
+    </div>
+  </footer>
+  <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
+  <div id="notice" class="notice" role="status" aria-live="polite"></div>
+</body>
+</html>
