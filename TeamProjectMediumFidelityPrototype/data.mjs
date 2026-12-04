@@ -37,8 +37,8 @@ export function keepLatestSleepingMustHave(mustHave) {
 
 export const groupSize = 4;
 export const starterResponses = [
-  { name: "Maya", initials: "M", color: "peach", budget: 245, sleep: ["bed"], mustHave: ["bed", "wifi"], amenities: ["wifi"], areas: ["capitol-hill", "fremont"], dates: [{ start: "2027-03-01", end: "2027-04-18" }] },
-  { name: "Liam", initials: "L", color: "green", budget: 225, sleep: [], mustHave: ["parking"], amenities: ["parking"], areas: ["ballard", "queen-anne"], dates: [{ start: "2027-03-05", end: "2027-04-30" }] },
+  { name: "Maya", initials: "M", color: "peach", budget: 245, sleep: ["bed"], mustHave: ["bed", "wifi"], amenities: ["wifi"], areas: ["capitol-hill", "fremont"], dates: [{ start: "2027-03-01", end: "2027-03-24" }] },
+  { name: "Liam", initials: "L", color: "green", budget: 225, sleep: [], mustHave: ["parking"], amenities: ["parking"], areas: ["ballard", "queen-anne"], dates: [{ start: "2027-03-16", end: "2027-04-30" }] },
   { name: "Priya", initials: "P", color: "lavender", budget: 270, sleep: ["room"], mustHave: ["room", "kitchen"], amenities: ["kitchen"], areas: ["capitol-hill", "belltown"], dates: [{ start: "2027-02-26", end: "2027-04-25" }] },
 ];
 

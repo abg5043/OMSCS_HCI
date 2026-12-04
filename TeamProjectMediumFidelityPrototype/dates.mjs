@@ -82,3 +82,23 @@ export function stayTotal(listing, range) {
   }
   return coveredNights === nightsIn(range) ? total : null;
 }
+
+// Travel windows that share an endpoint allow one continuous stay.
+export function mergeWindows(windows) {
+  const sorted = windows.filter(completeRange).sort((a, b) => a.start.localeCompare(b.start));
+  const merged = [];
+  for (const range of sorted) {
+    const last = merged.at(-1);
+    if (last && range.start <= last.end) {
+      if (range.end > last.end) last.end = range.end;
+    } else merged.push({ ...range });
+  }
+  return merged;
+}
+
+export function removeWindow(windows, removed) {
+  return windows.flatMap(range => {
+    if (range.end <= removed.start || range.start >= removed.end) return [range];
+    return [{ start: range.start, end: removed.start }, { start: removed.end, end: range.end }].filter(completeRange);
+  });
+}

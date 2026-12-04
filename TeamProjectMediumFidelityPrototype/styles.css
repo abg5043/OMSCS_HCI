@@ -366,7 +366,7 @@ dialog::backdrop { background: #1a1a1aa1; }
 .day { min-height: 42px; padding: 0; border: 1px solid transparent; background: white; border-radius: 24px; font-size: .95rem; }
 .day:hover { border-color: #222; }
 .day[data-inside="true"] { background: #f2f2f2; border-radius: 0; }
-.day[aria-pressed="true"] { background: #222; color: white; font-weight: 600; }
+.day[data-endpoint="true"] { background: #222; color: white; font-weight: 600; }
 .calendar-hint { color: var(--muted); font-size: .95rem; margin-bottom: 14px; }
 .day { position: relative; }
 .day-availability { position: absolute; bottom: 2px; inset-inline: 0; display: flex; justify-content: center; align-items: center; gap: 4px; height: 11px; }
@@ -410,3 +410,17 @@ dialog[open]:has(.quiz-form) { display: flex; flex-direction: column; overflow: 
   .group-panel.response-pending { grid-template-columns: 1fr; gap: 10px; }
   .response-pending > .button { max-width: none; min-height: 44px; }
 }
+
+.date-selection-hint { color: var(--muted); font-size: .95rem; }
+.date-choice { padding: 11px 12px; }
+.date-choice .choice-copy strong { font-size: 1rem; }
+.view-date-calendar { margin-top: 12px; }
+
+.availability-length { margin-top: 16px; }
+.availability-length .budget-input { max-width: 12rem; }
+.view-date-calendar + .date-selection-hint { margin-top: 6px; }
+
+.window-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.window-chips:not(:empty) { margin-top: 12px; }
+.window-chips button { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; min-height: 40px; border: 1px solid #ccc; border-radius: 20px; background: white; color: var(--ink); font-size: .9rem; }
+.window-chips button:hover { border-color: var(--ink); }

@@ -1,8 +1,8 @@
-import { completeRange, defaultMonth, isoDay, nightsIn, rangeLabel, sharedTravelWindows, sharedMaxNights, utcDay, stayTotal, legacyWindows } from "./dates.mjs";
+import { mergeWindows, removeWindow, availableStayDates, completeRange, containsStay, defaultMonth, isoDay, nightsIn, rangeLabel, sharedTravelWindows, sharedMaxNights, utcDay, stayTotal, legacyWindows } from "./dates.mjs";
 import {
   amenities, emptyResponse, groupSize, initialSaved, listings, neighborhoods, sleepingOptions, starterResponses, upgradeResponse,
 } from "./data.mjs";
-import { labelForArea, rankListings, usd } from "./match.mjs";
+import { labelForArea, rankListings, scoreListing, usd } from "./match.mjs";
 
 const shape = {
   back: '<path d="m14.5 5-7 7 7 7"/>',
@@ -237,16 +237,35 @@ function sheetHeader(title, progress = "") {
 }
 
 const steps = [
+  { key: "dates", title: "Which dates work for you?" },
+  { key: "areas", title: "Where would you like to stay?" },
   { key: "budget", title: "What’s your max budget?" },
   { key: "sleep", title: "Sleeping preferences" },
   { key: "amenities", title: "What amenities would you prefer?" },
-  { key: "areas", title: "Where would you like to stay?" },
-  { key: "maxNights", title: "How many nights can you stay?" },
-  { key: "dates", title: "When can you travel?" },
 ];
 
+const dateKey = ({ start, end }) => start + "/" + end;
+const groupDateChoices = rankDateChoices();
+
+function rankDateChoices() {
+  const ranges = new Map(listings.flatMap(listing => availableStayDates(listing)).map(range => [dateKey(range), range]));
+  const ranked = [...ranges.values()].map(range => {
+    const travelers = starterResponses.filter(person => !person.dates.length || person.dates.some(window => containsStay(window, range))).map(person => person.name);
+    const stays = listings.filter(listing => scoreListing(listing, range, starterResponses)?.matched === starterResponses.length).length;
+    return { range, travelers, stays };
+  }).sort((a, b) => b.travelers.length - a.travelers.length || b.stays - a.stays || a.range.start.localeCompare(b.range.start));
+  const choices = [];
+  for (const option of ranked) {
+    const overlaps = choices.some(({ range }) => range.start < option.range.end && option.range.start < range.end);
+    if (overlaps) continue;
+    choices.push(option);
+    if (choices.length === 3) break;
+  }
+  return choices;
+}
 
 let calendarRange, calendarMonth, calendarContext;
+let editingDateRange, editingOneAnswer, calendarWindows, calendarMaxNights;
 
 function setCalendar(range, context) {
   calendarRange = { start: range?.start || "", end: range?.end || "" };
@@ -254,35 +273,42 @@ function setCalendar(range, context) {
   calendarContext = context;
 }
 
-function startQuiz(startAt = 0) {
+function startQuiz(answerKey) {
   draft = structuredClone(state.response ?? emptyResponse);
   draft.neutral ??= [];
-  setCalendar(draft.dates[0] ?? state.tripDates, "quiz");
-  step = startAt;
+  draft.dates = mergeWindows(draft.dates);
+  editingDateRange = false;
+  editingOneAnswer = Boolean(answerKey);
+  step = answerKey ? steps.findIndex(item => item.key === answerKey) : 0;
   drawQuiz();
 }
 
 function canContinue() {
   const key = steps[step].key;
   if (key === "budget") return Number.isInteger(draft.budget) && draft.budget > 0 && draft.budget <= 99999;
-  if (key === "dates") return completeRange(calendarRange);
+  if (key === "dates") return draft.dates.length > 0 || draft.maxNights !== null;
   if (key === "areas") return draft.areas.length > 0;
-  if (key === "maxNights") return Number.isSafeInteger(draft.maxNights) && draft.maxNights > 0;
   const options = key === "sleep" ? sleepingOptions : amenities;
   return draft[key].length > 0 || options.some(({id}) => draft.neutral.includes(id));
 }
 
 function drawQuiz(focusSelector) {
   const question = steps[step];
-  openSheet(`${sheetHeader(question.title, `Question ${step + 1} of ${steps.length}`)}
+  const submitLabel = editingOneAnswer || step === steps.length - 1 ? "See matches" : "Continue";
+  const scrollOffset = focusSelector ? sheet.querySelector(".question-body")?.scrollTop : 0;
+  openSheet(`${sheetHeader(editingDateRange ? "Your full availability" : question.title, editingOneAnswer ? "" : `Question ${step + 1} of ${steps.length}`)}
     <div class="step-track" aria-hidden="true">${steps.map((_, index) => `<span class="${index <= step ? "step-filled" : ""}"></span>`).join("")}</div>
     <form id="quiz" class="quiz-form">
       <div class="sheet-body question-body">${questionInput(question.key)}</div>
       <div class="sheet-footer question-actions">
-        <button type="button" class="button button-outline skip-question" data-action="skip">No preference</button>
-        <button class="button button-primary" type="submit" ${canContinue() ? "" : "disabled"}>${step === steps.length - 1 ? "See matches" : "Continue"}</button>
+        ${question.key === "dates" && editingDateRange
+          ? `<button type="button" class="button button-outline" data-action="close-date-calendar">Cancel</button>
+             <button type="button" class="button button-primary" data-action="save-availability" ${canSaveAvailability() ? "" : "disabled"}>Save availability</button>`
+          : `<button type="button" class="button button-outline skip-question" data-action="skip">No preference</button>
+             <button class="button button-primary" type="submit" data-action="continue-quiz" ${canContinue() ? "" : "disabled"}>${submitLabel}</button>`}
       </div>
     </form>`, !focusSelector);
+  if (scrollOffset) sheet.querySelector(".question-body").scrollTop = scrollOffset;
   if (focusSelector) sheet.querySelector(focusSelector)?.focus({ preventScroll: true });
 }
 
@@ -315,12 +341,35 @@ function questionInput(key) {
       <label><input type="radio" name="area-priority" value="must" ${draft.mustHave.includes("areas") ? "checked" : ""}>
         <span>${icon("pin", 18)} Stay in these areas</span></label>
     </fieldset>` : ""}`;
-  if (key === "maxNights") return `
-    <label for="maxNights" class="input-label">Maximum nights</label>
-    <div class="budget-input"><input id="maxNights" name="maxNights" type="number" inputmode="numeric" min="1" step="1" required value="${draft.maxNights ?? ""}"></div>`;
-  return calendar();
+  if (editingDateRange) return `
+    <p class="calendar-hint" aria-live="polite">${calendarRange.start ? "Now tap the last day you’re free." : "Tap the first and last day you’re free."}</p>
+    ${calendar()}
+    <div class="window-chips" aria-label="Selected travel windows">${calendarWindows.map(range => `
+      <button type="button" data-action="remove-window" data-id="${dateKey(range)}" aria-label="Remove ${rangeLabel(range)}">${rangeLabel(range)} ${icon("close", 15)}</button>`).join("")}</div>
+    <div class="availability-length">
+      <label for="maxNights" class="input-label">Maximum nights (optional)</label>
+      <div class="budget-input"><input id="maxNights" name="maxNights" type="number" inputmode="numeric" min="1" step="1" value="${calendarMaxNights}"></div>
+    </div>`;
+
+  const summary = draft.dates.map(rangeLabel);
+  if (draft.maxNights) summary.push(`Up to ${draft.maxNights} ${draft.maxNights === 1 ? "night" : "nights"}`);
+  return `<p class="date-selection-hint" id="date-selection-hint">Choose all that work.</p>
+    <div class="option-list" role="group" aria-labelledby="date-selection-hint">
+      ${groupDateChoices.map(({ range, travelers }) => {
+        const selected = draft.dates.some(window => containsStay(window, range));
+        const names = new Intl.ListFormat("en-US").format(travelers);
+        const availability = travelers.length ? `${names} can ${travelers.length === starterResponses.length ? "all " : ""}go` : "No one else is available";
+        return `<button type="button" class="choice date-choice" data-action="toggle-date-range" data-id="${dateKey(range)}" aria-pressed="${selected}">
+          <span class="choice-copy"><strong>${shortDay.format(utcDay(range.start))} – ${shortDay.format(utcDay(range.end))}</strong><span>${availability}</span></span>
+          <span class="choice-check" aria-hidden="true">${selected ? icon("check", 13) : ""}</span>
+        </button>`;
+      }).join("")}
+    </div>
+    <button type="button" class="button button-outline view-date-calendar" data-action="choose-dates">${icon("calendar", 18)} Optional: Set your full availability</button>
+    ${summary.length ? `<p class="date-selection-hint" aria-live="polite">${summary.join(" · ")}</p>` : ""}`;
 }
 
+const shortDay = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 const dayName = new Intl.DateTimeFormat("en-US",{weekday:"long",month:"long",day:"numeric",year:"numeric",timeZone:"UTC"});
 const monthName = new Intl.DateTimeFormat("en-US",{month:"long",year:"numeric",timeZone:"UTC"});
 const savedDateMark = '<span class="availability-saved" aria-hidden="true"></span>';
@@ -344,15 +393,18 @@ function calendar(availabilityPreview = null) {
   const first = utcDay(calendarMonth + "-01");
   const count = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
   const {start, end} = calendarRange;
+  const editingWindows = calendarContext === "quiz";
   const display = day => day ? utcDay(day).toLocaleDateString("en-US", {month:"short", day:"numeric", timeZone:"UTC"}) : "Add date";
   const days = Array.from({length:count}, (_, i) => {
     const day = calendarMonth + "-" + String(i + 1).padStart(2, "0");
     const availability = availabilityPreview ? calendarAvailability(day, availabilityPreview) : null;
-    return `<button type="button" class="day" data-action="day" data-id="${day}" aria-label="${dayName.format(utcDay(day))}${availability?.label ?? ""}" aria-pressed="${day === start || day === end}" data-inside="${day > start && day < end}">
+    const inside = editingWindows ? calendarWindows.some(range => range.start < day && day < range.end) : day > start && day < end;
+    const endpoint = day === start || day === end || (editingWindows && calendarWindows.some(range => range.start === day || range.end === day));
+    return `<button type="button" class="day" data-action="day" data-id="${day}" aria-label="${dayName.format(utcDay(day))}${availability?.label ?? ""}" aria-pressed="${endpoint || (editingWindows && inside)}" data-endpoint="${endpoint}" data-inside="${inside}">
       ${i + 1}${availability?.marks ?? ""}</button>`;
   });
   return `<div class="calendar">
-    <div class="range-summary" aria-live="polite"><div><small>Earliest arrival</small><strong>${display(start)}</strong></div><div><small>Latest departure</small><strong>${display(end)}</strong></div></div>
+    ${editingWindows ? "" : `<div class="range-summary" aria-live="polite"><div><small>Earliest arrival</small><strong>${display(start)}</strong></div><div><small>Latest departure</small><strong>${display(end)}</strong></div></div>`}
     <div class="month-bar"><button class="round-nav" type="button" data-action="month" data-value="-1" aria-label="Previous month">${icon("back")}</button>
     <strong aria-live="polite">${monthName.format(first)}</strong><button class="round-nav forward" type="button" data-action="month" data-value="1" aria-label="Next month">${icon("back")}</button></div>
     <div class="month-grid">${["Su","Mo","Tu","We","Th","Fr","Sa"].map(day => `<span class="weekday">${day}</span>`).join("")}
@@ -381,6 +433,22 @@ function redrawCalendar(selector) {
   else drawTripDates(selector);
 }
 
+function openAvailability() {
+  setCalendar(null, "quiz");
+  const date = draft.dates[0] ?? state.tripDates;
+  if (date) calendarMonth = date.start.slice(0, 7);
+  calendarWindows = mergeWindows(draft.dates);
+  calendarMaxNights = draft.maxNights ?? "";
+  editingDateRange = true;
+  drawQuiz();
+}
+
+function canSaveAvailability() {
+  const max = Number(calendarMaxNights);
+  const validLength = calendarMaxNights === "" || (Number.isSafeInteger(max) && max > 0);
+  return validLength && !calendarRange.start;
+}
+
 function advance(skip = false) {
   const key = steps[step].key;
   if (skip) {
@@ -390,17 +458,14 @@ function advance(skip = false) {
       draft.neutral = draft.neutral.filter(id => !ids.includes(id));
     }
     if (key === "areas") draft.mustHave = draft.mustHave.filter(id => id !== "areas");
+    if (key === "dates") draft.maxNights = null;
     draft[key] = structuredClone(emptyResponse[key]);
-  } else {
-    if (!canContinue()) return;
-    if (key === "dates") draft.dates = [{ ...calendarRange }];
-  }
+  } else if (!canContinue() || (key === "dates" && editingDateRange)) return;
 
-  if (step < steps.length - 1) {
+  if (!editingOneAnswer && step < steps.length - 1) {
     step++;
     drawQuiz();
   } else {
-    if (!skip) state.tripDates = {...calendarRange};
     state.response = draft;
     showResults();
   }
@@ -500,7 +565,9 @@ document.addEventListener("input", (event) => {
   if (field.id === "budget") {
     draft.budget = field.value && field.validity.valid ? field.valueAsNumber : null;
   } else if (field.id === "maxNights") {
-    draft.maxNights = field.validity.valid && Number.isSafeInteger(field.valueAsNumber) ? field.valueAsNumber : null;
+    calendarMaxNights = field.value;
+    sheet.querySelector('[data-action="save-availability"]').disabled = !field.validity.valid || !canSaveAvailability();
+    return;
   } else if (field.dataset.ranking) {
     const key = field.dataset.ranking, id = field.name;
     if (key === "sleep") {
@@ -544,8 +611,34 @@ document.addEventListener("click", (event) => {
       break;
     case "close": sheet.close(); break;
     case "quiz": startQuiz(); break;
-    case "edit-dates": startQuiz(steps.length - 1); break;
-    case "edit-length": startQuiz(steps.findIndex(question => question.key === "maxNights")); break;
+    case "toggle-date-range": {
+      const [start, end] = id.split("/");
+      const choice = { start, end };
+      draft.dates = draft.dates.some(window => containsStay(window, choice))
+        ? removeWindow(draft.dates, choice)
+        : mergeWindows([...draft.dates, choice]);
+      drawQuiz(`[data-action="toggle-date-range"][data-id="${id}"]`);
+      break;
+    }
+    case "choose-dates": openAvailability(); break;
+    case "close-date-calendar":
+      editingDateRange = false;
+      drawQuiz('[data-action="choose-dates"]');
+      break;
+    case "save-availability": {
+      if (!canSaveAvailability()) break;
+      draft.maxNights = calendarMaxNights === "" ? null : Number(calendarMaxNights);
+      draft.dates = calendarWindows;
+      editingDateRange = false;
+      drawQuiz('[data-action="choose-dates"]');
+      break;
+    }
+    case "edit-dates": startQuiz("dates"); break;
+    case "edit-length": startQuiz("dates"); openAvailability(); break;
+    case "continue-quiz":
+      event.preventDefault();
+      advance();
+      break;
     case "skip": advance(true); break;
     case "back": step--; drawQuiz(); break;
     case "area":
@@ -564,7 +657,21 @@ document.addEventListener("click", (event) => {
       redrawCalendar(`[data-action="month"][data-value="${value}"]`);
       break;
     }
+    case "remove-window":
+      calendarWindows = calendarWindows.filter(range => dateKey(range) !== id);
+      drawQuiz('[data-action="day"][aria-pressed="true"], [data-action="save-availability"]');
+      break;
     case "day":
+      if (calendarContext === "quiz") {
+        const first = calendarRange.start;
+        if (first && first !== id) {
+          const range = first < id ? { start: first, end: id } : { start: id, end: first };
+          calendarWindows = mergeWindows([...calendarWindows, range]);
+        }
+        calendarRange = { start: first ? "" : id, end: "" };
+        redrawCalendar(`[data-action="day"][data-id="${id}"]`);
+        break;
+      }
       if (!calendarRange.start || calendarRange.end || id <= calendarRange.start) calendarRange = { start: id, end: "" };
       else calendarRange.end = id;
       redrawCalendar(`[data-action="day"][data-id="${id}"]`);
