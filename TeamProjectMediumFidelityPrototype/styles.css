@@ -397,3 +397,16 @@ dialog[open]:has(.quiz-form) { display: flex; flex-direction: column; overflow: 
 .quiz-form { display: flex; flex-direction: column; min-height: 0; }
 .question-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .question-actions, .step-track, .sheet-header { flex-shrink: 0; }
+
+.group-panel.response-pending {
+  padding: 14px 16px;
+  border: 1px solid #efc7d1;
+  border-inline-start: 4px solid #c13558;
+  border-radius: 14px;
+  background: #fff6f8;
+}
+.response-pending h2 { margin-bottom: 4px; color: #342029; font-size: 1.1rem; font-weight: 700; }
+@media (max-width: 480px) {
+  .group-panel.response-pending { grid-template-columns: 1fr; gap: 10px; }
+  .response-pending > .button { max-width: none; min-height: 44px; }
+}

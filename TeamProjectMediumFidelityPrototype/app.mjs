@@ -125,7 +125,7 @@ function renderPage(focus) {
           <button data-action="trip" class="avatar-stack group-avatars" aria-label="View the four travelers">${responses.map((person) => avatar(person)).join("")}${allAnswered ? "" : '<span class="avatar waiting" aria-hidden="true">Y</span>'}</button>
         </div>
       </section>
-      <section class="group-panel" aria-labelledby="planner-title">
+      <section class="group-panel${allAnswered ? "" : " response-pending"}" aria-labelledby="planner-title">
         <div class="group-copy">
           <h2 id="planner-title"${allAnswered ? ' class="screen-reader-only"' : ""}>${allAnswered ? "Group preferences" : "Your response is missing"}</h2>
           <p class="group-status">${responses.length} of ${groupSize} travelers responded</p>
