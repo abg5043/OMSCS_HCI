@@ -292,14 +292,14 @@ dialog::backdrop { background: #1a1a1aa1; }
 .saved-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 16px; }
 .saved-filters { display: flex; align-items: center; gap: 6px; max-width: 100%; }
 .saved-filter-group { position: relative; min-width: 0; }
-.saved-filter.button { min-height: 44px; padding: 0 10px; gap: 6px; border-color: #ddd; border-radius: 100px; font-size: .875rem; white-space: nowrap; list-style: none; cursor: pointer; }
+.saved-control.button { min-height: 44px; padding: 0 10px; gap: 6px; border-color: #ddd; border-radius: 100px; font-size: .875rem; white-space: nowrap; }
+.saved-filter { list-style: none; cursor: pointer; }
 .saved-filter-group:first-child { flex-shrink: 0; }
 .saved-filter-group:last-child .saved-filter { white-space: normal; text-align: left; }
 .saved-filter::-webkit-details-marker { display: none; }
-.saved-filter svg { flex: none; }
+.saved-control svg { flex: none; }
 .saved-filter-group[open] .saved-filter { background: var(--tint); border-color: var(--ink); }
 .saved-filter-group[open] .saved-filter svg { transform: rotate(180deg); }
-.rank-stays { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 6px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: .875rem; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
 .saved-options { position: absolute; z-index: 3; top: calc(100% + 5px); inset-inline-start: 0; width: max-content; min-width: max(100%, 156px); padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: white; box-shadow: 0 6px 18px #0002; }
 .saved-filter-group:last-child .saved-options { inset-inline: auto 0; width: max(100%, 184px); }
 .saved-option svg { flex: none; }

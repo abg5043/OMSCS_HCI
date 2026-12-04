@@ -230,13 +230,13 @@ function savedControls() {
         accessibleLabel: `Sort by. Current order: ${sortLabel}`, choices, selected: savedSort, footer: order,
       })}
     </div>
-    <button type="button" class="rank-stays" data-action="rank-stays" aria-haspopup="dialog">${icon("grip", 15)}<span>Rank my stays</span></button>
+    <button type="button" class="button button-outline saved-control" data-action="rank-stays" aria-haspopup="dialog">${icon("grip", 15)}<span>Rank my stays</span></button>
   </div>`;
 }
 
 function savedFilter({ action, selectionAction, label, accessibleLabel, choices, selected, footer = "" }) {
   return `<details class="saved-filter-group" name="saved-filter">
-    <summary class="button button-outline saved-filter" data-action="${action}" aria-label="${accessibleLabel}">
+    <summary class="button button-outline saved-control saved-filter" data-action="${action}" aria-label="${accessibleLabel}">
       ${label} ${icon("chevron", 14)}
     </summary>
     <div class="saved-options">
