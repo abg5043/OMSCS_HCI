@@ -127,10 +127,10 @@ function renderPage(focus) {
       </section>
       <section class="group-panel" aria-labelledby="planner-title">
         <div class="group-copy">
-          <h2 id="planner-title" class="screen-reader-only">Group preferences</h2>
+          <h2 id="planner-title"${allAnswered ? ' class="screen-reader-only"' : ""}>${allAnswered ? "Group preferences" : "Your response is missing"}</h2>
           <p class="group-status">${responses.length} of ${groupSize} travelers responded</p>
         </div>
-        <button class="button button-primary" data-action="${allAnswered ? "quiz" : "find"}">${allAnswered ? "Edit preferences" : "Find a property"}</button>
+        <button class="button button-primary" data-action="quiz">${allAnswered ? "Edit my preferences" : "Add my preferences"}</button>
       </section>
     </div>
 
@@ -234,21 +234,6 @@ function sheetHeader(title, progress = "") {
     <button class="close-button" type="button" aria-label="Close" data-action="close">${icon("close", 21)}</button>
     <h2 id="sheet-title" tabindex="-1">${title}</h2>
   </header>`;
-}
-
-function showEntry() {
-  openSheet(`${sheetHeader("Find a place to stay")}
-    <div class="sheet-body entry-body">
-      <p class="sheet-intro">Complete a brief survey to find places to stay that work for the group.</p>
-      <div class="entry-status">
-        <div class="avatar-stack">${starterResponses.map((person) => avatar(person, "large")).join("")}<span class="avatar waiting large" aria-hidden="true">Y</span></div>
-        <div><strong>3 of 4 travelers responded</strong></div>
-      </div>
-    </div>
-    <div class="sheet-footer entry-actions">
-      <button class="button button-primary" data-action="quiz">Add my preferences <span>${icon("clock", 15)} 1 min</span></button>
-      <button class="button button-outline" data-action="matches">See matches so far</button>
-    </div>`);
 }
 
 const steps = [
@@ -557,12 +542,10 @@ document.addEventListener("click", (event) => {
     case "trip":
       openSheet(`${sheetHeader("Trip details")}<div class="sheet-body"><p>Seattle, Washington · ${state.tripDates ? rangeLabel(state.tripDates) + " · " : ""}4 guests</p><div class="travelers-list">${[...starterResponses, state.response ?? emptyResponse].map(person => `<div>${avatar(person)}<strong>${person.name}</strong><span>${person.name === "You" && !state.response ? "Response pending" : "Responded"}</span></div>`).join("")}</div></div><div class="sheet-footer detail-footer"><button class="button button-primary" data-action="quiz">${state.response ? "Edit my preferences" : "Add my preferences"}</button></div>`);
       break;
-    case "find": showEntry(); break;
     case "close": sheet.close(); break;
     case "quiz": startQuiz(); break;
     case "edit-dates": startQuiz(steps.length - 1); break;
     case "edit-length": startQuiz(steps.findIndex(question => question.key === "maxNights")); break;
-    case "matches": showResults(); break;
     case "skip": advance(true); break;
     case "back": step--; drawQuiz(); break;
     case "area":
@@ -636,7 +619,7 @@ document.addEventListener("click", (event) => {
       state = structuredClone(defaults);
       activeTab = "saved";
       storeState();
-      renderPage({ action: "find" });
+      renderPage({ action: "quiz" });
       window.scrollTo({ top: 0, behavior: "instant" });
       flash("Demo reset");
       break;
