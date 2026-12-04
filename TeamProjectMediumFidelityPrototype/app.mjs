@@ -3,7 +3,6 @@ import {
   amenities, emptyResponse, groupSize, initialSaved, initialSavedBy, listings, neighborhoods, sleepingOptions, starterResponses, upgradeResponse,
 } from "./data.mjs";
 import { labelForArea, rankListings, scoreListing, usd } from "./match.mjs";
-import { allocateCents, customPercentWeights, demoPriceDetails, roomCapacity, roomForPayer, splitMoney, splitShares } from "./split.mjs";
 
 const shape = {
   back: '<path d="m14.5 5-7 7 7 7"/>',
@@ -18,13 +17,11 @@ const shape = {
   coffee: '<path d="M3 8h13v6a6 6 0 0 1-6 6H9a6 6 0 0 1-6-6Zm13 1h2a3 3 0 0 1 0 6h-2M3 22h16M7 3v2m5-2v2"/>',
   share: '<path d="M12 15V3m-4 4 4-4 4 4M6 11H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-1"/>',
   pin: '<path d="M20 10c0 5-8 11-8 11s-8-6-8-11a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/>',
-  split: '<path d="M5 5v14m7-14v14m7-14v14M3 8h4m3 8h4m3-6h4"/>',
   users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/><circle cx="9" cy="7" r="4"/>',
   heart: '<path d="M20.8 4.7a5.5 5.5 0 0 0-7.8 0l-1 1-1-1a5.5 5.5 0 1 0-7.8 7.8l1 1 7.8 7.3 7.8-7.3 1-1a5.5 5.5 0 0 0 0-7.8Z"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4m8-4v4M3 10h18m-13 6h2m4 0h2"/>',
-  warning: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 4h.01"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   wifi: '<path d="M3 9a14 14 0 0 1 18 0m-15 3a9 9 0 0 1 12 0m-9 3a4.5 4.5 0 0 1 6 0m-3 3h.01"/>',
@@ -44,12 +41,9 @@ const notice = document.querySelector("#notice");
 const resetButton = document.querySelector(".reset-demo");
 const storageKey = "weekender-seattle-v1";
 const defaults = {
-  response: null, saved: initialSaved, savedDates: {}, savedBy: {}, votes: {}, notes: {}, ranking: [], splits: {}, tripDates: null,
+  response: null, saved: initialSaved, savedDates: {}, savedBy: {}, votes: {}, notes: {}, ranking: [], tripDates: null,
 };
 const travelers = [...starterResponses, emptyResponse];
-const splitMethods = { even: "Split evenly", room: "By room", custom: "Custom" };
-const splitNames = new Intl.ListFormat("en-US", { style: "long", type: "conjunction" });
-const splitPercent = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 1 });
 const savedSortOptions = {
   match: { asc: "Works for fewest travelers", desc: "Works for most travelers", defaultDirection: "desc" },
   votes: { asc: "Fewest yes votes", desc: "Most yes votes", defaultDirection: "desc" },
@@ -63,7 +57,6 @@ let savedSort = "match";
 let savedDirection = savedSortOptions.match.defaultDirection;
 let rankingDraft;
 let rankDrag;
-let splitDraft;
 let draft;
 let step = 0;
 let previousFocus;
@@ -298,7 +291,6 @@ function listingCard({ listing, dates, options, score }, index) {
       <p class="stay-meta stay-dates">${rangeLabel(dates)}</p>
       <div class="price-row">
         <p class="stay-price">${priceText(displayTotal, dates)}</p>
-        ${isSaved && displayTotal > 0 ? splitCardButton(listing, dates, Math.round(displayTotal * 100)) : ""}
         ${otherDates.length ? `<button type="button" class="button button-outline button-small date-options-button" data-action="toggle-date-options" aria-controls="date-options-${listing.id}" aria-expanded="false">${icon("calendar", 17)}<span>Other dates</span>${icon("chevron", 14)}</button>` : ""}
       </div>
       ${otherDates.length ? `<ul class="other-dates" id="date-options-${listing.id}" hidden>${otherDates.map(option => `<li>${rangeLabel(option)} · ${priceText(stayTotal(listing, option), option)}</li>`).join("")}</ul>` : ""}
@@ -472,7 +464,7 @@ for (const type of ["pointercancel", "lostpointercapture"]) {
 function priceText(total, range) {
   if (total === null) return "Unavailable for these dates";
   const nights = nightsIn(range);
-  return `<strong>${splitMoney(Math.round(total * 100))}</strong> total for ${nights} ${nights === 1 ? "night" : "nights"}`;
+  return `<strong>${usd.format(total)}</strong> total for ${nights} ${nights === 1 ? "night" : "nights"}`;
 }
 
 function openSheet(content, focusHeading = true) {
@@ -750,279 +742,6 @@ function showResults() {
   sheet.close();
 }
 
-const splitKey = (id, dates) => `${id}/${dateKey(dates)}`;
-
-function splitCardButton(listing, dates, total) {
-  const attrs = `type="button" data-action="split-cost" data-id="${listing.id}" aria-haspopup="dialog"`;
-  const settings = state.splits[splitKey(listing.id, dates)];
-  const shares = settings && splitShares(total, listing.rooms, settings);
-  if (!shares || shares.includes(null) || shares.reduce((sum, amount) => sum + amount, 0) !== total) {
-    return `<button ${attrs} class="button button-outline button-small split-cost-button">${icon("split", 16)}<span>Split cost</span></button>`;
-  }
-
-  const count = settings.payers.length;
-  const payerLabel = `${count} ${count === 1 ? "payer" : "payers"}`;
-  const method = settings.method === "even" ? "Evenly" : splitMethods[settings.method];
-  const details = settings.method === "even" && shares.every(amount => amount === shares[0])
-    ? `${method} · ${splitMoney(shares[0])} each` : `${method} · ${payerLabel}`;
-  return `<button ${attrs} class="button button-outline split-cost-button saved-split-button" aria-label="View saved split for ${listing.name}. ${details}.">
-    <span class="saved-split-status">${icon("check", 13)}<span>Split saved</span></span>
-    ${splitBar(settings.payers, shares, total)}
-    <span class="saved-split-meta">${details}</span>
-  </button>`;
-}
-
-function openSplit(row) {
-  const { listing, dates } = row;
-  const key = splitKey(listing.id, dates);
-  const total = Math.round(stayTotal(listing, dates) * 100);
-  if (total <= 0) return;
-  const saved = state.splits[key];
-  const settings = saved ? structuredClone(saved) : {
-    method: "even", payers: travelers.map(person => person.name), assignments: {},
-  };
-  splitDraft = { listing, dates, total, key, settings, showPrices: false, showPayers: false };
-  assignSplitRooms();
-  drawSplit(Boolean(saved) && splitAllocation().valid);
-}
-
-function assignSplitRooms() {
-  const { listing, settings } = splitDraft;
-  for (const name of settings.payers) {
-    if (settings.assignments[name] != null && settings.assignments[name] >= 0) continue;
-    const occupied = settings.payers.filter(payer => payer !== name).map(payer => settings.assignments[payer]);
-    settings.assignments[name] = roomForPayer(listing.rooms, occupied);
-  }
-}
-
-function splitAllocation() {
-  const { total, listing, settings } = splitDraft;
-  const shares = splitShares(total, listing.rooms, settings);
-  const remaining = total - (shares ?? []).reduce((sum, amount) => sum + (amount ?? 0), 0);
-  const weights = settings.method === "custom" && settings.percentages ? customPercentWeights(settings.payers, settings.percentages) : null;
-  const percentRemaining = weights ? 10000 - weights.reduce((sum, weight) => sum + (weight ?? 0), 0) : null;
-  const invalidPercentages = weights ? settings.payers.filter((_, index) => weights[index] === null) : [];
-  const unassignedRooms = settings.method === "room" ? settings.payers.filter(name => !listing.rooms[settings.assignments[name]]) : [];
-  return { shares, remaining, percentRemaining, invalidPercentages, unassignedRooms,
-    valid: Boolean(shares && !shares.includes(null) && remaining === 0 && !percentRemaining && !invalidPercentages.length) };
-}
-
-function startCustomPercentages() {
-  const { listing, settings, total } = splitDraft;
-  if (settings.percentages) return;
-  const current = splitAllocation();
-  const weights = current.valid ? current.shares : splitShares(total, listing.rooms, { ...settings, method: "even" });
-  const units = allocateCents(10000, weights);
-  settings.percentages = Object.fromEntries(settings.payers.map((name, index) => [name, String(units[index] / 100)]));
-  if (settings.method !== "custom" || !current.valid) delete settings.amounts;
-}
-
-function splitBar(payers, shares, scale) {
-  return `<span class="split-bar" aria-hidden="true">${payers.map((name, index) => {
-    const amount = shares?.[index];
-    const color = travelers.findIndex(person => person.name === name);
-    return amount ? `<span class="split-color-${color}" style="width:${amount / scale * 100}%"></span>` : "";
-  }).join("")}</span>`;
-}
-
-function splitPreview({ shares, remaining }) {
-  const { total, settings } = splitDraft;
-  return splitBar(settings.payers, shares, Math.max(total, total - remaining));
-}
-
-function splitFeedback({ shares, percentRemaining, invalidPercentages, unassignedRooms, valid }) {
-  let message = "";
-  if (unassignedRooms.length) message = `Choose a room for ${splitNames.format(unassignedRooms)}.`;
-  else if (!shares) message = "A room is full. Move a payer to a room with space.";
-  else if (invalidPercentages.length) {
-    const names = splitNames.format(invalidPercentages);
-    const blank = invalidPercentages.every(name => !splitDraft.settings.percentages[name]?.trim());
-    message = blank ? `Enter a percentage for ${names}. Use 0% if they owe nothing.`
-      : `Enter a percentage from 0% to 100% for ${names}, with up to two decimal places.`;
-  }
-  else if (percentRemaining > 0) message = `Assign the remaining ${percentRemaining / 100}%. Shares must add up to 100%.`;
-  else if (percentRemaining < 0) message = `${-percentRemaining / 100}% over. Bring the total back to 100%.`;
-  else if (valid && percentRemaining === 0) message = "100% assigned";
-  if (!message) return "";
-  return valid ? `<p class="split-balance">${message}</p>`
-    : `<p class="split-error">${icon("warning", 17)}<span>${message}</span></p>`;
-}
-
-function splitRoomLabel(beds, index) {
-  return `Room ${index + 1} · sleeps ${roomCapacity(beds)}`;
-}
-
-function splitRoomOccupancy(name) {
-  const { assignments, payers } = splitDraft.settings;
-  const room = assignments[name];
-  const roommates = payers.filter(payer => payer !== name && assignments[payer] === room)
-    .map(payer => payer === "You" ? "you" : payer);
-  return roommates.length ? `Sharing Room ${room + 1} with ${splitNames.format(roommates)}` : `Room ${room + 1} · no roommates`;
-}
-
-function splitRoomExplanation(shares, open) {
-  const { listing, settings } = splitDraft;
-  const rooms = shares ? listing.rooms.map((beds, room) => {
-    const payers = settings.payers.filter(name => settings.assignments[name] === room);
-    if (!payers.length) return "";
-    const total = payers.reduce((sum, name) => sum + shares[settings.payers.indexOf(name)], 0);
-    return `<div><dt>${splitRoomLabel(beds, room)}</dt><dd>${splitMoney(total)} · ${payers.length} ${payers.length === 1 ? "payer" : "payers"}</dd></div>`;
-  }).join("") : "";
-  return `<details class="split-room-math" ${open ? "open" : ""}>
-    <summary><span>How it’s split</span> ${icon("chevron", 12)}</summary>
-    <div class="split-room-explanation">
-      <p>The total is divided among occupied rooms based on how many people each room sleeps. Roommates split their room’s cost evenly.</p>
-      ${rooms ? `<dl>${rooms}</dl>` : ""}
-    </div>
-  </details>`;
-}
-
-function splitRoomPicker(name, invalid) {
-  const { listing, settings } = splitDraft;
-  const selected = settings.assignments[name];
-  const label = invalid ? "Choose room" : splitRoomOccupancy(name);
-  const occupancy = listing.rooms.map((_, index) => settings.payers.filter(payer => payer !== name && settings.assignments[payer] === index).length);
-  return `<div class="split-room-picker">
-    <button class="split-room-trigger" type="button" data-action="open-split-room" data-split-room="${name}" aria-controls="split-room-${name}" aria-expanded="false" aria-label="${name}’s room. ${label}" ${invalid ? 'aria-invalid="true" aria-describedby="split-feedback"' : ""}>${label} ${icon("chevron", 12)}</button>
-    <div class="split-room-options" id="split-room-${name}" role="group" aria-label="Bedrooms for ${name}" hidden>
-      ${listing.rooms.map((beds, index) => {
-        const full = occupancy[index] >= roomCapacity(beds);
-        return `<button type="button" data-action="split-room" data-id="${name}" data-value="${index}" aria-pressed="${selected === index}" ${full ? "disabled" : ""}>
-          ${splitRoomLabel(beds, index)}${selected === index ? icon("check", 14) : full ? "<small>Full</small>" : ""}</button>`;
-      }).join("")}
-      ${selected >= 0 ? `<button type="button" data-action="split-room" data-id="${name}" data-value="-1" class="split-room-clear">Clear room</button>` : ""}
-    </div>
-  </div>`;
-}
-
-function closeSplitRoom(returnFocus = false) {
-  if (!splitDraft) return false;
-  const trigger = sheet.querySelector('.split-room-trigger[aria-expanded="true"]');
-  if (!trigger) return false;
-  trigger.setAttribute("aria-expanded", "false");
-  const menu = document.getElementById(trigger.getAttribute("aria-controls"));
-  menu.hidden = true;
-  if (returnFocus) trigger.focus({ preventScroll: true });
-  return true;
-}
-
-function toggleSplitRoom(trigger) {
-  if (trigger.getAttribute("aria-expanded") === "true") {
-    closeSplitRoom(true);
-    return;
-  }
-  closeSplitRoom();
-  const menu = document.getElementById(trigger.getAttribute("aria-controls"));
-  const anchor = trigger.getBoundingClientRect();
-  const bounds = sheet.getBoundingClientRect();
-  trigger.setAttribute("aria-expanded", "true");
-  menu.style.maxHeight = "";
-  menu.hidden = false;
-  const above = anchor.top - bounds.top - 10;
-  const below = bounds.bottom - anchor.bottom - 10;
-  const openAbove = menu.offsetHeight > below && above > below;
-  menu.style.maxHeight = `${Math.max(0, openAbove ? above : below)}px`;
-  menu.style.left = `${Math.max(bounds.left + 8, Math.min(anchor.left, bounds.right - menu.offsetWidth - 8))}px`;
-  menu.style.top = `${openAbove ? anchor.top - menu.offsetHeight - 4 : anchor.bottom + 4}px`;
-  (menu.querySelector('[aria-pressed="true"]') ?? menu.querySelector("button:enabled"))?.focus({ preventScroll: true });
-}
-
-
-function splitRows({ shares, invalidPercentages, unassignedRooms }, review) {
-  const { settings, total } = splitDraft;
-  return `<ul class="split-shares">${settings.payers.map((name, index) => {
-    const person = travelers.find(traveler => traveler.name === name);
-    const color = travelers.indexOf(person);
-    const amount = shares?.[index];
-    const roomLabel = settings.method === "room" && review ? `<small>${splitRoomOccupancy(name)}</small>` : "";
-    const roomPicker = settings.method === "room" && !review ? splitRoomPicker(name, unassignedRooms.includes(name)) : "";
-    const editingPercent = settings.method === "custom" && !review;
-    const percentControl = editingPercent ? `<label class="split-percent-field">
-      <span class="screen-reader-only">Percentage for ${name}</span>
-      <input inputmode="decimal" type="text" maxlength="6" autocomplete="off" data-split-percent="${name}" aria-invalid="${invalidPercentages.includes(name)}" aria-describedby="split-feedback" value="${escapeNote(settings.percentages?.[name] ?? "").replace(/"/g, "&quot;")}"><span aria-hidden="true">%</span>
-      </label>` : "";
-    const percentageLabel = !editingPercent && amount != null ? `<small>${settings.method === "custom" && settings.percentages
-      ? `${settings.percentages[name] || "0"}%`
-      : splitPercent.format(amount / total)}</small>` : "";
-    return `<li>
-      <span class="split-share-avatar">${avatar(person)}<span class="split-dot split-color-${color}" aria-hidden="true"></span></span>
-      <div class="split-share-person"><strong>${name}</strong>${roomLabel}${roomPicker}</div>
-      <div class="split-share-amount${editingPercent ? " split-percentage-row" : ""}">${percentControl}<strong data-split-share>${amount == null ? "—" : splitMoney(amount)}</strong>${percentageLabel}</div>
-    </li>`;
-  }).join("")}</ul>`;
-}
-
-function drawSplit(review = false, focusSelector) {
-  const { listing, dates, total, settings, showPrices, showPayers } = splitDraft;
-  const allocation = splitAllocation();
-  const scroll = focusSelector ? sheet.scrollTop : 0;
-  const showRoomMath = focusSelector && sheet.querySelector(".split-room-math")?.open;
-  const partySize = settings.payers.length;
-  const subtitle = `${rangeLabel(dates)} · ${nightsIn(dates)} ${nightsIn(dates) === 1 ? "night" : "nights"}`;
-  const payerLabel = `${partySize} ${partySize === 1 ? "payer" : "payers"}`;
-  openSheet(`${sheetHeader(review ? "Cost split" : "Split cost")}
-    <div class="sheet-body cost-split">
-      <div class="split-stay">
-        <img src="./assets/${listing.id}.jpg" alt="" width="52" height="48">
-        <div><strong>${listing.name}</strong><small>${subtitle}</small></div>
-        <button class="split-stay-total" type="button" data-action="split-prices" aria-label="${splitMoney(total)} estimated total. Price details" aria-controls="split-price-details" aria-expanded="${showPrices}">
-          <strong>${splitMoney(total)}</strong><small>Price details ${icon("chevron", 12)}</small>
-        </button>
-      </div>
-      <div class="split-prices" id="split-price-details" ${showPrices ? "" : "hidden"}>
-        <p>Demo estimate</p>
-        <dl>${demoPriceDetails(total).map(([label, amount]) => `<div><dt>${label}</dt><dd>${splitMoney(amount)}</dd></div>`).join("")}</dl>
-      </div>
-      ${review ? "" : `
-        <fieldset class="split-methods"><legend class="screen-reader-only">Split method</legend>
-          <div class="segments">${Object.entries(splitMethods).map(([method, label]) => `<label><input type="radio" name="split-method" value="${method}" ${settings.method === method ? "checked" : ""}><span>${label}</span></label>`).join("")}</div>
-        </fieldset>`}
-      <section class="split-breakdown" aria-labelledby="split-breakdown-title">
-        <div class="split-breakdown-heading">
-          <h3 id="split-breakdown-title">Each person’s share</h3>
-          ${review ? `<span class="split-review-method">${splitMethods[settings.method]} · ${payerLabel}</span>`
-          : `<button class="split-payers-trigger" type="button" data-action="split-payers" aria-controls="split-payer-details" aria-expanded="${showPayers}" aria-label="Edit payers · split among ${partySize} ${partySize === 1 ? "person" : "people"}">${payerLabel} <span>Edit</span> ${icon("chevron", 12)}</button>`}
-        </div>
-        ${review ? "" : `<fieldset class="split-payers" id="split-payer-details" ${showPayers ? "" : "hidden"}>
-          <legend class="screen-reader-only">Choose who pays</legend>
-          <div class="split-payer-list">${travelers.map(person => {
-            const included = settings.payers.includes(person.name);
-            return `<label class="split-payer"><input type="checkbox" data-split-payer="${person.name}" ${included ? "checked" : ""} ${included && partySize === 1 ? "disabled" : ""}>
-              ${avatar(person)}<span>${person.name}</span><span class="split-check">${included ? icon("check", 12) : ""}</span></label>`;
-          }).join("")}</div>
-        </fieldset>`}
-        <div id="split-preview">${splitPreview(allocation)}</div>
-        ${review ? "" : `<div id="split-feedback" role="status" aria-atomic="true">${splitFeedback(allocation)}</div>`}
-        ${splitRows(allocation, review)}
-        ${settings.method === "room" ? splitRoomExplanation(allocation.shares, showRoomMath) : ""}
-      </section>
-    </div>
-    <div class="sheet-footer split-footer">
-      ${review ? `<button type="button" class="button button-outline" data-action="edit-split" aria-label="Edit split">Edit</button>
-        <button type="button" class="button button-primary" data-action="close">Done</button>`
-        : `<button type="button" class="button button-primary" data-action="save-split" aria-describedby="split-feedback" ${allocation.valid ? "" : "disabled"}>Save split</button>`}
-    </div>`, !focusSelector);
-  if (focusSelector) {
-    sheet.scrollTop = scroll;
-    sheet.querySelector(focusSelector)?.focus({ preventScroll: true });
-  }
-}
-
-function updateSplitPreview() {
-  const allocation = splitAllocation();
-  sheet.querySelector("#split-preview").innerHTML = splitPreview(allocation);
-  const feedback = sheet.querySelector("#split-feedback");
-  const message = splitFeedback(allocation);
-  if (feedback.innerHTML !== message) feedback.innerHTML = message;
-  sheet.querySelectorAll("[data-split-percent]").forEach(field =>
-    field.setAttribute("aria-invalid", String(allocation.invalidPercentages.includes(field.dataset.splitPercent))));
-  sheet.querySelectorAll("[data-split-share]").forEach((field, index) => {
-    const value = allocation.shares?.[index];
-    field.textContent = value == null ? "—" : splitMoney(value);
-  });
-  sheet.querySelector('[data-action="save-split"]').disabled = !allocation.valid;
-}
-
 function showListing(listing) {
   openSheet(`${sheetHeader(listing.name)}
     <div class="sheet-body"><p>In Airbnb, this would open the full listing.</p></div>
@@ -1113,41 +832,8 @@ document.addEventListener("submit", (event) => {
   advance();
 });
 
-document.addEventListener("change", event => {
-  const field = event.target;
-  const { splitPayer } = field.dataset;
-  if (!splitDraft || (!splitPayer && field.name !== "split-method")) return;
-  const { settings } = splitDraft;
-
-  if (splitPayer) {
-    if (!field.checked && settings.payers.length === 1) {
-      field.checked = true;
-      return;
-    }
-    if (settings.percentages) delete settings.amounts;
-    if (!field.checked) {
-      delete settings.assignments[splitPayer];
-      if (settings.amounts) delete settings.amounts[splitPayer];
-      if (settings.percentages) delete settings.percentages[splitPayer];
-    } else if (settings.percentages) settings.percentages[splitPayer] ??= "0";
-    settings.payers = travelers.map(person => person.name).filter(name => name === splitPayer ? field.checked : settings.payers.includes(name));
-    assignSplitRooms();
-    drawSplit(false, `[data-split-payer="${splitPayer}"]`);
-  } else {
-    if (field.value === "custom") startCustomPercentages();
-    settings.method = field.value;
-    drawSplit(false, `[name="split-method"][value="${field.value}"]`);
-  }
-});
-
 document.addEventListener("input", (event) => {
   const field = event.target;
-  if (field.dataset?.splitPercent) {
-    delete splitDraft.settings.amounts;
-    splitDraft.settings.percentages[field.dataset.splitPercent] = field.value;
-    updateSplitPreview();
-    return;
-  }
   if (field.id === "stay-note-text") {
     field.form.querySelector('[type="submit"]').disabled = !field.value.trim();
     return;
@@ -1185,10 +871,6 @@ document.addEventListener("keydown", event => {
     event.preventDefault();
     return;
   }
-  if (closeSplitRoom(true)) {
-    event.preventDefault();
-    return;
-  }
   const filter = main.querySelector(".saved-filter-group[open]");
   if (!filter) return;
   filter.open = false;
@@ -1197,7 +879,6 @@ document.addEventListener("keydown", event => {
 });
 
 document.addEventListener("click", (event) => {
-  if (splitDraft && !event.target.closest(".split-room-picker")) closeSplitRoom();
   const openFilter = main.querySelector(".saved-filter-group[open]");
   if (openFilter && event.target.closest(".saved-filter-group") !== openFilter) openFilter.open = false;
   const button = event.target.closest("[data-action]");
@@ -1300,46 +981,6 @@ document.addEventListener("click", (event) => {
       button.setAttribute("aria-expanded", String(!dates.hidden));
       break;
     }
-    case "split-cost": {
-      const row = state.saved.includes(id) && findStayRow(id);
-      if (row) openSplit(row);
-      break;
-    }
-    case "split-prices": {
-      splitDraft.showPrices = !splitDraft.showPrices;
-      button.setAttribute("aria-expanded", String(splitDraft.showPrices));
-      sheet.querySelector("#split-price-details").hidden = !splitDraft.showPrices;
-      break;
-    }
-    case "split-payers": {
-      splitDraft.showPayers = !splitDraft.showPayers;
-      button.setAttribute("aria-expanded", String(splitDraft.showPayers));
-      sheet.querySelector("#split-payer-details").hidden = !splitDraft.showPayers;
-      break;
-    }
-    case "open-split-room":
-      toggleSplitRoom(button);
-      break;
-    case "split-room":
-      splitDraft.settings.assignments[id] = Number(value);
-      drawSplit(false, `[data-split-room="${id}"]`);
-      break;
-    case "edit-split":
-      if (splitDraft.settings.method === "custom") startCustomPercentages();
-      drawSplit();
-      break;
-    case "save-split": {
-      if (!splitAllocation().valid) break;
-      state.splits[splitDraft.key] = structuredClone(splitDraft.settings);
-      storeState();
-      const listingId = splitDraft.listing.id;
-      renderPage();
-      afterClose = () => main.querySelector(`[data-action="split-cost"][data-id="${listingId}"]`)?.focus({ preventScroll: true });
-      splitDraft.showPrices = false;
-      splitDraft.showPayers = false;
-      drawSplit(true);
-      break;
-    }
     case "detail": {
       const listing = listings.find(item => item.id === id);
       if (listing) showListing(listing);
@@ -1433,7 +1074,6 @@ document.addEventListener("click", (event) => {
   }
 });
 
-sheet.addEventListener("scroll", () => closeSplitRoom());
 sheet.addEventListener("click", (event) => {
   if (event.target !== sheet) return;
   const rect = sheet.getBoundingClientRect();
@@ -1442,7 +1082,6 @@ sheet.addEventListener("click", (event) => {
 sheet.addEventListener("close", () => {
   finishRankingDrag(false);
   rankingDraft = null;
-  splitDraft = null;
   document.body.classList.remove("modal-open");
   if (afterClose) afterClose();
   else if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
