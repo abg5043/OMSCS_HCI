@@ -18,13 +18,15 @@ function getTravelerResult(listing, price, person, sleepFits, timing) {
     category.push({ met, phrase: option.phrase, label: option.label, detail: met ? "Included" : "Unavailable at this stay" });
   }
   for (const arrangement of person.sleep) {
-    const category = person.mustHave.includes(arrangement) ? requirements : preferences;
-    const fits = sleepFits[arrangement];
+    const isMinimum = person.mustHave.includes(arrangement);
+    const category = isMinimum ? requirements : preferences;
+    const flexible = isMinimum && arrangement === "share";
+    const fits = flexible || sleepFits[arrangement];
     const option = sleepingOptions.find(item => item.id === arrangement);
     category.push({
       met: fits, phrase: option.phrase,
-      label: option.label,
-      detail: fits ? "Fits the group’s sleeping layout" : "Unavailable with this sleeping layout",
+      label: flexible ? "Can share a bed" : arrangement === "share" ? "Share a bed" : option.label,
+      detail: flexible ? "Any bed arrangement works" : fits ? "Fits the group’s sleeping layout" : "Unavailable with this sleeping layout",
     });
   }
   if (person.areas.length) {

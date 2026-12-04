@@ -25,7 +25,7 @@ export const amenities = [
 export const sleepingOptions = [
   { id: "room", phrase: "a private bedroom", label: "My own bedroom", icon: "door" },
   { id: "bed", phrase: "a separate bed", label: "My own bed", icon: "bed" },
-  { id: "share", phrase: "to share a bed", label: "Share a bed", icon: "doubleBed" },
+  { id: "share", phrase: "to share a bed", label: "I can share a bed", icon: "doubleBed" },
 ];
 
 const sleepingIds = new Set(sleepingOptions.map(({ id }) => id));

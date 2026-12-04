@@ -240,7 +240,7 @@ const steps = [
   { key: "dates", title: "Which dates work for you?" },
   { key: "areas", title: "Where would you like to stay?" },
   { key: "budget", title: "What’s your max budget?" },
-  { key: "sleep", title: "Sleeping preferences" },
+  { key: "sleep", title: "What sleeping arrangement do you need?" },
   { key: "amenities", title: "What amenities would you prefer?" },
 ];
 
@@ -288,8 +288,8 @@ function canContinue() {
   if (key === "budget") return Number.isInteger(draft.budget) && draft.budget > 0 && draft.budget <= 99999;
   if (key === "dates") return draft.dates.length > 0 || draft.maxNights !== null;
   if (key === "areas") return draft.areas.length > 0;
-  const options = key === "sleep" ? sleepingOptions : amenities;
-  return draft[key].length > 0 || options.some(({id}) => draft.neutral.includes(id));
+  if (key === "sleep") return sleepingOptions.some(({ id }) => draft.mustHave.includes(id));
+  return draft.amenities.length > 0 || amenities.some(({ id }) => draft.neutral.includes(id));
 }
 
 function drawQuiz(focusSelector) {
@@ -304,7 +304,7 @@ function drawQuiz(focusSelector) {
         ${question.key === "dates" && editingDateRange
           ? `<button type="button" class="button button-outline" data-action="close-date-calendar">Cancel</button>
              <button type="button" class="button button-primary" data-action="save-availability" ${canSaveAvailability() ? "" : "disabled"}>Save availability</button>`
-          : `<button type="button" class="button button-outline skip-question" data-action="skip">No preference</button>
+          : `${question.key === "sleep" ? "" : '<button type="button" class="button button-outline skip-question" data-action="skip">No preference</button>'}
              <button class="button button-primary" type="submit" data-action="continue-quiz" ${canContinue() ? "" : "disabled"}>${submitLabel}</button>`}
       </div>
     </form>`, !focusSelector);
@@ -317,16 +317,26 @@ function questionInput(key) {
     <label for="budget" class="input-label">Maximum per person</label>
     <div class="budget-input"><span aria-hidden="true">$</span><input id="budget" name="budget" type="number" inputmode="numeric" min="1" max="99999" step="1" required placeholder="250" value="${draft.budget ?? ""}"><span>USD</span></div>`;
 
-  if (key === "sleep" || key === "amenities") {
-    const options = key === "sleep" ? sleepingOptions : amenities;
-    return `<div class="priority-rows">${options.map(item => {
+  if (key === "sleep") return `
+    <p class="date-selection-hint" id="sleep-hint">Choose the option you're most comfortable with.</p>
+    <fieldset class="option-list sleep-options" aria-describedby="sleep-hint">
+      <legend class="screen-reader-only">Minimum sleeping arrangement</legend>
+      ${sleepingOptions.map(({ id, icon: optionIcon, label }) => `
+        <label class="choice sleep-choice">
+          <span class="choice-icon">${icon(optionIcon, 24)}</span>
+          <span class="choice-copy"><strong>${label}</strong></span>
+          <input type="radio" name="sleep-minimum" value="${id}" ${draft.mustHave.includes(id) ? "checked" : ""}>
+        </label>`).join("")}
+    </fieldset>`;
+  if (key === "amenities") {
+    return `<div class="priority-rows">${amenities.map(item => {
       let level = "none";
-      if (draft[key].includes(item.id)) level = draft.mustHave.includes(item.id) ? "must" : "prefer";
+      if (draft.amenities.includes(item.id)) level = draft.mustHave.includes(item.id) ? "must" : "prefer";
       return `<fieldset class="priority-row"><legend>${icon(item.icon, 22)} ${item.label}</legend><div class="segments">
       ${[["must","Must have"],["prefer","Preferred"],["none","No preference"]].map(([value, label]) =>
-        `<label><input type="radio" name="${item.id}" value="${value}" data-ranking="${key}" ${level === value ? "checked" : ""}><span>${label}</span></label>`).join("")}
+        `<label><input type="radio" name="${item.id}" value="${value}" data-ranking="amenities" ${level === value ? "checked" : ""}><span>${label}</span></label>`).join("")}
       </div></fieldset>`;
-    }).join("")}</div>${key === "sleep" ? '<p id="sleep-error" class="result-missed" role="alert"></p>' : ""}`;
+    }).join("")}</div>`;
   }
   if (key === "areas") return `
     <div class="neighborhood-map" role="group" aria-label="Seattle neighborhoods">
@@ -452,8 +462,8 @@ function canSaveAvailability() {
 function advance(skip = false) {
   const key = steps[step].key;
   if (skip) {
-    if (key === "sleep" || key === "amenities") {
-      const ids = (key === "sleep" ? sleepingOptions : amenities).map(item => item.id);
+    if (key === "amenities") {
+      const ids = amenities.map(item => item.id);
       draft.mustHave = draft.mustHave.filter(id => !ids.includes(id));
       draft.neutral = draft.neutral.filter(id => !ids.includes(id));
     }
@@ -568,25 +578,18 @@ document.addEventListener("input", (event) => {
     calendarMaxNights = field.value;
     sheet.querySelector('[data-action="save-availability"]').disabled = !field.validity.valid || !canSaveAvailability();
     return;
-  } else if (field.dataset.ranking) {
-    const key = field.dataset.ranking, id = field.name;
-    if (key === "sleep") {
-      const error = sheet.querySelector("#sleep-error");
-      const current = sleepingOptions.find(option => draft.mustHave.includes(option.id));
-      if (field.value === "must" && current && current.id !== id) {
-        field.checked = false;
-        const previous = draft.sleep.includes(id) ? "prefer" : "none";
-        field.closest("fieldset").querySelector(`[value="${previous}"]`).checked = true;
-        error.textContent = "Only one must-have allowed.";
-        return;
-      }
-      error.textContent = "";
-    }
-    draft[key] = draft[key].filter(item => item !== id);
+  } else if (field.name === "sleep-minimum") {
+    const isSleepOption = id => sleepingOptions.some(option => option.id === id);
+    draft.sleep = [field.value];
+    draft.mustHave = [...draft.mustHave.filter(id => !isSleepOption(id)), field.value];
+    draft.neutral = draft.neutral.filter(id => !isSleepOption(id));
+  } else if (field.dataset.ranking === "amenities") {
+    const id = field.name;
+    draft.amenities = draft.amenities.filter(item => item !== id);
     draft.mustHave = draft.mustHave.filter(item => item !== id);
     draft.neutral = draft.neutral.filter(item => item !== id);
     if (field.value === "none") draft.neutral.push(id);
-    else draft[key].push(id);
+    else draft.amenities.push(id);
     if (field.value === "must") draft.mustHave.push(id);
   } else if (field.name === "area-priority") {
     draft.mustHave = draft.mustHave.filter(item => item !== "areas");
