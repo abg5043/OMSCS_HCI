@@ -1,12 +1,11 @@
-import { mergeWindows, removeWindow, availableStayDates, completeRange, containsStay, defaultMonth, isoDay, nightsIn, rangeLabel, sharedTravelWindows, sharedMaxNights, utcDay, stayTotal, legacyWindows } from "./dates.mjs";
+import { completeRange, defaultMonth, isoDay, nightsIn, rangeLabel, sharedTravelWindows, sharedMaxNights, utcDay, stayTotal, legacyWindows } from "./dates.mjs";
 import {
-  amenities, emptyResponse, groupSize, initialSaved, initialSavedBy, listings, neighborhoods, sleepingOptions, starterResponses, upgradeResponse,
+  amenities, emptyResponse, groupSize, initialSaved, listings, neighborhoods, sleepingOptions, starterResponses, upgradeResponse,
 } from "./data.mjs";
-import { labelForArea, rankListings, scoreListing, usd } from "./match.mjs";
+import { labelForArea, rankListings, usd } from "./match.mjs";
 
 const shape = {
   back: '<path d="m14.5 5-7 7 7 7"/>',
-  grip: '<circle cx="9" cy="5" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="19" r="1"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',
   compass: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z"/>',
   door: '<path d="M5 21V3h14v18M8 21V5l8 2v14M13 13h.01M3 21h18"/>',
@@ -19,6 +18,8 @@ const shape = {
   pin: '<path d="M20 10c0 5-8 11-8 11s-8-6-8-11a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/>',
   users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/><circle cx="9" cy="7" r="4"/>',
   heart: '<path d="M20.8 4.7a5.5 5.5 0 0 0-7.8 0l-1 1-1-1a5.5 5.5 0 1 0-7.8 7.8l1 1 7.8 7.3 7.8-7.3 1-1a5.5 5.5 0 0 0 0-7.8Z"/>',
+  like: '<path d="M7 10v11m0-11 4-7c.5-1 2.3-.7 2.7.3.6 1.4.3 3.2-.2 5.7h5a2.5 2.5 0 0 1 2.4 3l-1.5 6a3.9 3.9 0 0 1-3.8 3H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Z"/>',
+  dislike: '<path d="M7 14V3m0 11 4 7c.5 1 2.3.7 2.7-.3.6-1.4.3-3.2-.2-5.7h5a2.5 2.5 0 0 0 2.4-3l-1.5-6A3.9 3.9 0 0 0 15.6 3H5a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2Z"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4m8-4v4M3 10h18m-13 6h2m4 0h2"/>',
@@ -40,23 +41,9 @@ const sheet = document.querySelector("#sheet");
 const notice = document.querySelector("#notice");
 const resetButton = document.querySelector(".reset-demo");
 const storageKey = "weekender-seattle-v1";
-const defaults = {
-  response: null, saved: initialSaved, savedDates: {}, savedBy: {}, votes: {}, notes: {}, ranking: [], tripDates: null,
-};
-const travelers = [...starterResponses, emptyResponse];
-const savedSortOptions = {
-  match: { asc: "Works for fewest travelers", desc: "Works for most travelers", defaultDirection: "desc" },
-  votes: { asc: "Fewest yes votes", desc: "Most yes votes", defaultDirection: "desc" },
-  total: { asc: "Lowest total", desc: "Highest total", defaultDirection: "asc" },
-  personal: { asc: "My ranking", desc: "My ranking (reversed)", defaultDirection: "asc" },
-};
+const defaults = { response: null, saved: initialSaved, savedDates: {}, votes: {}, tripDates: null };
 let state = readState();
 let activeTab = "saved";
-let contributor = "";
-let savedSort = "match";
-let savedDirection = savedSortOptions.match.defaultDirection;
-let rankingDraft;
-let rankDrag;
 let draft;
 let step = 0;
 let previousFocus;
@@ -99,41 +86,9 @@ function trip() {
   return { responses, groupWindows, maxNights: sharedMaxNights(responses) };
 }
 
-function savedBy(id) {
-  return state.savedBy[id] ?? initialSavedBy[id] ?? "You";
-}
-
-function matchesContributor(id) {
-  return !contributor || savedBy(id) === contributor;
-}
-
-function yesVotes(listing) {
-  return Object.values(listing.groupVotes ?? {}).filter(vote => vote === "up").length + Number(state.votes[listing.id] === "up");
-}
-
-function savedRowsInOrder(rows) {
-  const rank = new Map(state.ranking.map((id, index) => [id, index]));
-  const values = {
-    match: row => row.score?.matched,
-    votes: row => yesVotes(row.listing),
-    total: row => row.score?.total ?? stayTotal(row.listing, row.dates),
-    personal: row => rank.get(row.listing.id),
-  };
-  const value = values[savedSort];
-  const direction = savedDirection === "asc" ? 1 : -1;
-  return rows.sort((a, b) => {
-    const first = value(a), second = value(b);
-    if (first == null) return second == null ? 0 : 1;
-    if (second == null) return -1;
-    return direction * (first - second);
-  });
-}
-
 function stayRows(tab, dateFilter, preferences = trip()) {
   const onSaved = tab === "saved";
-  const candidates = listings.filter(({ id }) => onSaved
-    ? state.saved.includes(id) && matchesContributor(id)
-    : !state.saved.includes(id));
+  const candidates = listings.filter(listing => state.saved.includes(listing.id) === onSaved);
   return rankListings(candidates, {
     ...preferences, dateFilter, savedDates: onSaved ? state.savedDates : null,
   });
@@ -158,7 +113,6 @@ function renderPage(focus) {
   const hasGroupDates = sharedTravelWindows(responses, state.tripDates).length > 0;
   const onSaved = activeTab === "saved";
   const rows = stayRows(activeTab, state.tripDates, preferences);
-  if (onSaved) savedRowsInOrder(rows);
   resetButton.hidden = JSON.stringify(state) === JSON.stringify(defaults);
 
   main.innerHTML = `
@@ -171,12 +125,12 @@ function renderPage(focus) {
           <button data-action="trip" class="avatar-stack group-avatars" aria-label="View the four travelers">${responses.map((person) => avatar(person)).join("")}${allAnswered ? "" : '<span class="avatar waiting" aria-hidden="true">Y</span>'}</button>
         </div>
       </section>
-      <section class="group-panel${allAnswered ? "" : " response-pending"}" aria-labelledby="planner-title">
+      <section class="group-panel" aria-labelledby="planner-title">
         <div class="group-copy">
-          <h2 id="planner-title"${allAnswered ? ' class="screen-reader-only"' : ""}>${allAnswered ? "Group preferences" : "Your response is missing"}</h2>
+          <h2 id="planner-title" class="screen-reader-only">Group preferences</h2>
           <p class="group-status">${responses.length} of ${groupSize} travelers responded</p>
         </div>
-        <button class="button button-primary" data-action="quiz">${allAnswered ? "Edit my preferences" : "Add my preferences"}</button>
+        <button class="button button-primary" data-action="${allAnswered ? "quiz" : "find"}">${allAnswered ? "Edit preferences" : "Find a property"}</button>
       </section>
     </div>
 
@@ -184,19 +138,18 @@ function renderPage(focus) {
       <div class="stays-heading">
         <div>
           <h2 id="stays-title" tabindex="-1">${onSaved ? "Saved stays" : "Discover more stays"}</h2>
-          <p>${rows.length} ${rows.length === 1 ? "place" : "places"}${!onSaved && rows.length > 1 && rows.some(row => row.score) ? " · Ranked by group match" : ""}</p>
+          <p>${rows.length} ${rows.length === 1 ? "place" : "places"}${rows.length > 1 && rows.some(row => row.score) ? " · Ranked by group match" : ""}</p>
         </div>
         <div class="view-switch" aria-label="Stays to show">
           <button data-action="tab" data-id="saved" aria-pressed="${activeTab === "saved"}">Saved</button>
           <button data-action="tab" data-id="discover" aria-pressed="${activeTab === "discover"}">Discover</button>
         </div>
       </div>
-      ${onSaved && state.saved.length ? savedControls() : ""}
       ${!hasGroupDates ? `<div class="date-conflict" role="status">
         <p>These dates don’t work for everyone.</p>
         ${state.response ? '<button class="button button-outline button-small" data-action="edit-dates">Edit my travel dates</button>' : ""}
       </div>` : ""}
-      ${rows.length ? `<div class="stays-grid">${rows.map(listingCard).join("")}</div>` : emptyState(state.saved.some(matchesContributor), maxNights)}
+      ${rows.length ? `<div class="stays-grid">${rows.map(listingCard).join("")}</div>` : emptyState(state.saved.length > 0, maxNights)}
     </section>`;
 
   if (focus) {
@@ -206,55 +159,9 @@ function renderPage(focus) {
   }
 }
 
-function savedControls() {
-  const contributorLabel = contributor === "You" ? "Added by you" : contributor ? `Added by ${contributor}` : "Added by";
-  const sort = savedSortOptions[savedSort];
-  const sortLabel = sort[savedDirection];
-  const choices = Object.entries(savedSortOptions).map(([id, option]) => [
-    id, option[id === savedSort ? savedDirection : option.defaultDirection],
-  ]);
-  const order = `<div class="sort-direction" role="group" aria-label="Sort order">
-    <span>Order</span>
-    <button type="button" data-action="sort-direction" data-value="asc" aria-label="Ascending" title="Ascending" aria-pressed="${savedDirection === "asc"}">↑</button>
-    <button type="button" data-action="sort-direction" data-value="desc" aria-label="Descending" title="Descending" aria-pressed="${savedDirection === "desc"}">↓</button>
-  </div>`;
-  return `<div class="saved-controls">
-    <div class="saved-filters">
-      ${savedFilter({
-        action: "filter-contributor", selectionAction: "choose-contributor", label: contributorLabel,
-        accessibleLabel: contributor ? contributorLabel : "Added by everyone",
-        choices: [["", "Everyone"], ...travelers.map(({ name }) => [name, name])], selected: contributor,
-      })}
-      ${savedFilter({
-        action: "sort-saved", selectionAction: "choose-sort", label: sortLabel,
-        accessibleLabel: `Sort by. Current order: ${sortLabel}`, choices, selected: savedSort, footer: order,
-      })}
-    </div>
-    <button type="button" class="button button-outline saved-control" data-action="rank-stays" aria-haspopup="dialog">${icon("grip", 15)}<span>Rank my stays</span></button>
-  </div>`;
-}
-
-function savedFilter({ action, selectionAction, label, accessibleLabel, choices, selected, footer = "" }) {
-  return `<details class="saved-filter-group" name="saved-filter">
-    <summary class="button button-outline saved-control saved-filter" data-action="${action}" aria-label="${accessibleLabel}">
-      ${label} ${icon("chevron", 14)}
-    </summary>
-    <div class="saved-options">
-      ${choices.map(([value, name]) => `<button type="button" class="saved-option" data-action="${selectionAction}" data-value="${value}" aria-pressed="${selected === value}">
-        ${name}${selected === value ? icon("check", 16) : ""}
-      </button>`).join("")}
-      ${footer}
-    </div>
-  </details>`;
-}
-
 function emptyState(savedExcludedByDates, maxNights) {
   if (activeTab === "saved" && savedExcludedByDates) {
     return '<div class="empty-state"><h3>No saved stays available for these dates</h3><p>Change or clear the date filter to see more stays.</p></div>';
-  }
-  if (activeTab === "saved" && contributor && state.saved.length) {
-    const heading = contributor === "You" ? "You haven’t saved any stays" : `No stays saved by ${contributor}`;
-    return `<div class="empty-state"><h3>${heading}</h3><button class="button button-outline button-small" data-action="clear-contributor">Show everyone’s stays</button></div>`;
   }
   if (activeTab === "discover" && maxNights && state.response) {
     return '<div class="empty-state"><h3>No new stays match the group</h3><button class="button button-outline button-small" data-action="edit-length">Edit trip length</button></div>';
@@ -266,7 +173,7 @@ function emptyState(savedExcludedByDates, maxNights) {
 
 function listingCard({ listing, dates, options, score }, index) {
   const isSaved = state.saved.includes(listing.id);
-  const contributor = isSaved && travelers.find(person => person.name === savedBy(listing.id));
+  const vote = state.votes[listing.id];
   const displayTotal = score?.total ?? stayTotal(listing, dates);
   const otherDates = isSaved ? [] : options.filter(option => option.start !== dates.start || option.end !== dates.end);
   const beds = listing.rooms.reduce((count, room) => count + room.length, 0);
@@ -276,9 +183,6 @@ function listingCard({ listing, dates, options, score }, index) {
       <button class="stay-photo" data-action="detail" data-id="${listing.id}" aria-label="View ${listing.name}">
         <img src="./assets/${listing.id}.jpg" alt="${listing.photo}" loading="${index < 3 ? "eager" : "lazy"}" width="1000" height="710">
       </button>
-      ${contributor ? `<span class="saved-avatar" title="Saved by ${contributor.name === "You" ? "you" : contributor.name}">
-        ${avatar(contributor)}<span class="screen-reader-only">Saved by </span><span>${contributor.name}</span>
-      </span>` : ""}
       <button class="save-stay ${isSaved ? "is-saved" : ""}" data-action="save" data-id="${listing.id}" aria-pressed="${isSaved}" aria-label="${isSaved ? "Remove" : "Save"} ${listing.name} ${isSaved ? "from" : "to"} wishlist">${icon("heart", 19)}</button>
     </div>
     <div class="stay-content">
@@ -295,170 +199,17 @@ function listingCard({ listing, dates, options, score }, index) {
       </div>
       ${otherDates.length ? `<ul class="other-dates" id="date-options-${listing.id}" hidden>${otherDates.map(option => `<li>${rangeLabel(option)} · ${priceText(stayTotal(listing, option), option)}</li>`).join("")}</ul>` : ""}
       ${score ? matchAccordion(score, listing.id) : ""}
-      ${isSaved ? savedFeedback(listing) : ""}
+      ${isSaved ? `<div class="feedback-panel">
+        <div class="feedback-bar"><span>${listing.comments.length} ${listing.comments.length === 1 ? "note" : "notes"}</span>
+          <div class="votes" aria-label="Votes for ${listing.name}">
+            <button data-action="vote" data-id="${listing.id}" data-value="up" aria-label="Vote up on ${listing.name}" aria-pressed="${vote === "up"}">👍 ${listing.up + Number(vote === "up")}</button>
+            <button data-action="vote" data-id="${listing.id}" data-value="down" aria-label="Vote down on ${listing.name}" aria-pressed="${vote === "down"}">👎 ${listing.down + Number(vote === "down")}</button>
+          </div>
+        </div>
+        ${listing.comments.map(([name, note]) => `<div class="stay-note">${avatar(starterResponses.find(person => person.name === name))}<div><strong>${name}</strong><p>${note}</p></div></div>`).join("")}
+      </div>` : ""}
     </div>
   </article>`;
-}
-
-const escapeNote = text => text.replace(/[&<>]/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[character]);
-
-function savedFeedback(listing) {
-  const { id, name, comments } = listing;
-  const vote = state.votes[id];
-  const votes = { ...listing.groupVotes, You: vote };
-  const byTraveler = travelers.filter(person => votes[person.name]);
-  const yes = yesVotes(listing);
-  const notes = [...comments, ...(state.notes[id] ?? []).map(note => ["You", note])];
-  return `<div class="feedback-panel" data-feedback="${id}">
-    <div class="feedback-bar">
-      <details class="vote-detail" id="votes-${id}">
-        <summary aria-label="Group votes for ${name} · ${yes} yes · ${byTraveler.length - yes} no">${yes} yes · ${byTraveler.length - yes} no ${icon("chevron", 14)}</summary>
-        <ul class="named-votes">${byTraveler.length ? byTraveler.map(person => `<li>${avatar(person)}<span>${person.name}</span><strong>${votes[person.name] === "up" ? "Yes" : "No"}</strong></li>`).join("") : "<li>No votes yet</li>"}</ul>
-      </details>
-      <div class="votes" role="group" aria-label="Cast a vote for ${name}">
-        <button type="button" data-action="vote" data-id="${id}" data-value="up" aria-label="Vote yes for ${name}" aria-pressed="${vote === "up"}"><span aria-hidden="true">👍</span></button>
-        <button type="button" data-action="vote" data-id="${id}" data-value="down" aria-label="Vote no for ${name}" aria-pressed="${vote === "down"}"><span aria-hidden="true">👎</span></button>
-      </div>
-    </div>
-    <div class="notes-bar">
-      <span>${notes.length} ${notes.length === 1 ? "comment" : "comments"}</span>
-      <button type="button" class="add-note" data-action="add-note" data-id="${id}">Add comment</button>
-    </div>
-    ${notes.map(([author, note]) => `<div class="stay-note">${avatar(travelers.find(person => person.name === author))}<div><strong>${author}</strong><p>${escapeNote(note)}</p></div></div>`).join("")}
-  </div>`;
-}
-
-function showAddNote(listing) {
-  openSheet(`${sheetHeader("Add a comment")}
-    <form id="stay-note-form" data-id="${listing.id}">
-      <div class="sheet-body">
-        <label class="input-label" for="stay-note-text">${listing.name}</label>
-        <textarea id="stay-note-text" name="note" rows="3" maxlength="280" required></textarea>
-      </div>
-      <div class="sheet-footer question-actions">
-        <button class="button button-outline" type="button" data-action="close">Cancel</button>
-        <button class="button button-primary" type="submit" disabled>Post comment</button>
-      </div>
-    </form>`);
-}
-
-function showRanking() {
-  openSheet(`${sheetHeader("Rank my stays")}
-    <div class="sheet-body ranking-editor">
-      <p class="ranking-hint">Drag stays into your preferred order.</p>
-      <ol class="personal-ranking">${rankingRows()}</ol>
-    </div>
-    <div class="sheet-footer question-actions ranking-footer">
-      <button type="button" class="button button-outline" data-action="close">Cancel</button>
-      <button type="button" class="button button-primary" data-action="save-ranking">Save my ranking</button>
-    </div>`);
-}
-
-function rankingRows() {
-  return rankingDraft.map((id, index) => {
-    const { name } = listings.find(listing => listing.id === id);
-    return `<li data-rank-id="${id}">
-      <span class="rank-grip" data-rank-handle title="Drag to reorder" aria-hidden="true">${icon("grip", 18)}</span>
-      <span class="rank-preview">
-        <img src="./assets/${id}.jpg" alt="" width="52" height="46">
-        <span class="rank-position">${index + 1}</span>
-      </span>
-      <span class="rank-name">${name}</span>
-      <div class="rank-actions">
-        <button class="round-nav rank-move-up" type="button" data-action="move-rank" data-id="${id}" data-value="-1" aria-label="Move ${name} up" ${index === 0 ? "disabled" : ""}>${icon("chevron", 16)}</button>
-        <button class="round-nav" type="button" data-action="move-rank" data-id="${id}" data-value="1" aria-label="Move ${name} down" ${index === rankingDraft.length - 1 ? "disabled" : ""}>${icon("chevron", 16)}</button>
-      </div>
-    </li>`;
-  }).join("");
-}
-
-function refreshRanking(focusId, direction) {
-  sheet.querySelector(".personal-ranking").innerHTML = rankingRows();
-  const selector = `[data-action="move-rank"][data-id="${focusId}"]`;
-  (sheet.querySelector(`${selector}[data-value="${direction}"]:enabled`) ?? sheet.querySelector(`${selector}:enabled`))?.focus({ preventScroll: true });
-}
-
-function updateRankingDrag() {
-  const { row, rows, scroller, pointerY, startY, startScroll, startTop, height } = rankDrag;
-  const list = row.parentElement.getBoundingClientRect();
-  const currentTop = startTop - (scroller.scrollTop - startScroll);
-  const targetTop = Math.max(list.top, Math.min(list.bottom - height, startTop + pointerY - startY));
-  row.style.setProperty("--rank-offset", `${targetTop - currentTop}px`);
-  const next = rows.findIndex(item => {
-    const rect = item.getBoundingClientRect();
-    return pointerY < rect.top + rect.height / 2;
-  });
-
-  if (rankDrag.marker) delete rankDrag.marker.dataset.rankDrop;
-  rankDrag.index = next === -1 ? rows.length : next;
-  rankDrag.marker = next === -1 ? rows.at(-1) : rows[next];
-  if (rankDrag.marker) rankDrag.marker.dataset.rankDrop = next === -1 ? "after" : "before";
-}
-
-function scrollRankingDrag() {
-  const { row, scroller, pointerY } = rankDrag;
-  const edge = 42;
-  const list = row.parentElement.getBoundingClientRect();
-  const bounds = scroller.getBoundingClientRect();
-  const actions = sheet.querySelector(".ranking-footer").getBoundingClientRect();
-  const bottom = Math.min(bounds.bottom, actions.top);
-  const before = scroller.scrollTop;
-  if (pointerY < bounds.top + edge && list.top < bounds.top) scroller.scrollTop -= 7;
-  else if (pointerY > bottom - edge && list.bottom > bottom) scroller.scrollTop += 7;
-  if (scroller.scrollTop !== before) updateRankingDrag();
-  rankDrag.frame = requestAnimationFrame(scrollRankingDrag);
-}
-
-function finishRankingDrag(commit) {
-  if (!rankDrag) return;
-  const { handle, pointerId, row, marker, frame, index } = rankDrag;
-  rankDrag = null;
-  if (frame !== undefined) cancelAnimationFrame(frame);
-  if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
-  row.classList.remove("is-dragging");
-  row.style.removeProperty("--rank-offset");
-  if (marker) delete marker.dataset.rankDrop;
-  if (!commit || index === undefined) return;
-  const id = row.dataset.rankId;
-  const previous = rankingDraft.indexOf(id);
-  if (index === previous) return;
-  rankingDraft.splice(previous, 1);
-  rankingDraft.splice(index, 0, id);
-  refreshRanking(id, index > previous ? 1 : -1);
-}
-
-sheet.addEventListener("pointerdown", event => {
-  const handle = event.target.closest("[data-rank-handle]");
-  if (!handle || event.button !== 0 || rankDrag || rankingDraft.length < 2) return;
-  const row = handle.closest("[data-rank-id]");
-  const { top: startTop, height } = row.getBoundingClientRect();
-  const scroller = sheet;
-  handle.setPointerCapture(event.pointerId);
-  rankDrag = {
-    handle, row, scroller, pointerId: event.pointerId, startY: event.clientY, pointerY: event.clientY,
-    startTop, height, startScroll: scroller.scrollTop, rows: [...row.parentElement.children].filter(item => item !== row),
-  };
-});
-
-sheet.addEventListener("pointermove", event => {
-  if (rankDrag?.pointerId !== event.pointerId) return;
-  if (rankDrag.frame === undefined) {
-    if (Math.abs(event.clientY - rankDrag.startY) < 5) return;
-    rankDrag.row.classList.add("is-dragging");
-    rankDrag.frame = requestAnimationFrame(scrollRankingDrag);
-  }
-  rankDrag.pointerY = event.clientY;
-  updateRankingDrag();
-});
-
-sheet.addEventListener("pointerup", event => {
-  if (rankDrag?.pointerId === event.pointerId) finishRankingDrag(true);
-});
-
-for (const type of ["pointercancel", "lostpointercapture"]) {
-  sheet.addEventListener(type, event => {
-    if (rankDrag?.pointerId === event.pointerId) finishRankingDrag(false);
-  });
 }
 
 function priceText(total, range) {
@@ -485,36 +236,32 @@ function sheetHeader(title, progress = "") {
   </header>`;
 }
 
-const steps = [
-  { key: "dates", title: "Which dates work for you?" },
-  { key: "areas", title: "Where would you like to stay?" },
-  { key: "budget", title: "What’s your max budget?" },
-  { key: "sleep", title: "What sleeping arrangement do you need?" },
-  { key: "amenities", title: "What amenities would you prefer?" },
-];
-
-const dateKey = ({ start, end }) => start + "/" + end;
-const groupDateChoices = rankDateChoices();
-
-function rankDateChoices() {
-  const ranges = new Map(listings.flatMap(listing => availableStayDates(listing)).map(range => [dateKey(range), range]));
-  const ranked = [...ranges.values()].map(range => {
-    const travelers = starterResponses.filter(person => !person.dates.length || person.dates.some(window => containsStay(window, range))).map(person => person.name);
-    const stays = listings.filter(listing => scoreListing(listing, range, starterResponses)?.matched === starterResponses.length).length;
-    return { range, travelers, stays };
-  }).sort((a, b) => b.travelers.length - a.travelers.length || b.stays - a.stays || a.range.start.localeCompare(b.range.start));
-  const choices = [];
-  for (const option of ranked) {
-    const overlaps = choices.some(({ range }) => range.start < option.range.end && option.range.start < range.end);
-    if (overlaps) continue;
-    choices.push(option);
-    if (choices.length === 3) break;
-  }
-  return choices;
+function showEntry() {
+  openSheet(`${sheetHeader("Find a place to stay")}
+    <div class="sheet-body entry-body">
+      <p class="sheet-intro">Complete a brief survey to find places to stay that work for the group.</p>
+      <div class="entry-status">
+        <div class="avatar-stack">${starterResponses.map((person) => avatar(person, "large")).join("")}<span class="avatar waiting large" aria-hidden="true">Y</span></div>
+        <div><strong>3 of 4 travelers responded</strong></div>
+      </div>
+    </div>
+    <div class="sheet-footer entry-actions">
+      <button class="button button-primary" data-action="quiz">Add my preferences <span>${icon("clock", 15)} 1 min</span></button>
+      <button class="button button-outline" data-action="matches">See matches so far</button>
+    </div>`);
 }
 
+const steps = [
+  { key: "budget", title: "What’s your max budget?" },
+  { key: "sleep", title: "Sleeping preferences" },
+  { key: "amenities", title: "What amenities would you prefer?" },
+  { key: "areas", title: "Where would you like to stay?" },
+  { key: "maxNights", title: "How many nights can you stay?" },
+  { key: "dates", title: "When can you travel?" },
+];
+
+
 let calendarRange, calendarMonth, calendarContext;
-let editingDateRange, editingOneAnswer, calendarWindows, calendarMaxNights;
 
 function setCalendar(range, context) {
   calendarRange = { start: range?.start || "", end: range?.end || "" };
@@ -522,42 +269,35 @@ function setCalendar(range, context) {
   calendarContext = context;
 }
 
-function startQuiz(answerKey) {
+function startQuiz(startAt = 0) {
   draft = structuredClone(state.response ?? emptyResponse);
   draft.neutral ??= [];
-  draft.dates = mergeWindows(draft.dates);
-  editingDateRange = false;
-  editingOneAnswer = Boolean(answerKey);
-  step = answerKey ? steps.findIndex(item => item.key === answerKey) : 0;
+  setCalendar(draft.dates[0] ?? state.tripDates, "quiz");
+  step = startAt;
   drawQuiz();
 }
 
 function canContinue() {
   const key = steps[step].key;
   if (key === "budget") return Number.isInteger(draft.budget) && draft.budget > 0 && draft.budget <= 99999;
-  if (key === "dates") return draft.dates.length > 0 || draft.maxNights !== null;
+  if (key === "dates") return completeRange(calendarRange);
   if (key === "areas") return draft.areas.length > 0;
-  if (key === "sleep") return sleepingOptions.some(({ id }) => draft.mustHave.includes(id));
-  return draft.amenities.length > 0 || amenities.some(({ id }) => draft.neutral.includes(id));
+  if (key === "maxNights") return Number.isSafeInteger(draft.maxNights) && draft.maxNights > 0;
+  const options = key === "sleep" ? sleepingOptions : amenities;
+  return draft[key].length > 0 || options.some(({id}) => draft.neutral.includes(id));
 }
 
 function drawQuiz(focusSelector) {
   const question = steps[step];
-  const submitLabel = editingOneAnswer || step === steps.length - 1 ? "See matches" : "Continue";
-  const scrollOffset = focusSelector ? sheet.querySelector(".question-body")?.scrollTop : 0;
-  openSheet(`${sheetHeader(editingDateRange ? "Your full availability" : question.title, editingOneAnswer ? "" : `Question ${step + 1} of ${steps.length}`)}
+  openSheet(`${sheetHeader(question.title, `Question ${step + 1} of ${steps.length}`)}
     <div class="step-track" aria-hidden="true">${steps.map((_, index) => `<span class="${index <= step ? "step-filled" : ""}"></span>`).join("")}</div>
     <form id="quiz" class="quiz-form">
       <div class="sheet-body question-body">${questionInput(question.key)}</div>
       <div class="sheet-footer question-actions">
-        ${question.key === "dates" && editingDateRange
-          ? `<button type="button" class="button button-outline" data-action="close-date-calendar">Cancel</button>
-             <button type="button" class="button button-primary" data-action="save-availability" ${canSaveAvailability() ? "" : "disabled"}>Save availability</button>`
-          : `${question.key === "sleep" ? "" : '<button type="button" class="button button-outline skip-question" data-action="skip">No preference</button>'}
-             <button class="button button-primary" type="submit" data-action="continue-quiz" ${canContinue() ? "" : "disabled"}>${submitLabel}</button>`}
+        <button type="button" class="button button-outline skip-question" data-action="skip">No preference</button>
+        <button class="button button-primary" type="submit" ${canContinue() ? "" : "disabled"}>${step === steps.length - 1 ? "See matches" : "Continue"}</button>
       </div>
     </form>`, !focusSelector);
-  if (scrollOffset) sheet.querySelector(".question-body").scrollTop = scrollOffset;
   if (focusSelector) sheet.querySelector(focusSelector)?.focus({ preventScroll: true });
 }
 
@@ -566,26 +306,16 @@ function questionInput(key) {
     <label for="budget" class="input-label">Maximum per person</label>
     <div class="budget-input"><span aria-hidden="true">$</span><input id="budget" name="budget" type="number" inputmode="numeric" min="1" max="99999" step="1" required placeholder="250" value="${draft.budget ?? ""}"><span>USD</span></div>`;
 
-  if (key === "sleep") return `
-    <p class="date-selection-hint" id="sleep-hint">Choose the option you're most comfortable with.</p>
-    <fieldset class="option-list sleep-options" aria-describedby="sleep-hint">
-      <legend class="screen-reader-only">Minimum sleeping arrangement</legend>
-      ${sleepingOptions.map(({ id, icon: optionIcon, label }) => `
-        <label class="choice sleep-choice">
-          <span class="choice-icon">${icon(optionIcon, 24)}</span>
-          <span class="choice-copy"><strong>${label}</strong></span>
-          <input type="radio" name="sleep-minimum" value="${id}" ${draft.mustHave.includes(id) ? "checked" : ""}>
-        </label>`).join("")}
-    </fieldset>`;
-  if (key === "amenities") {
-    return `<div class="priority-rows">${amenities.map(item => {
+  if (key === "sleep" || key === "amenities") {
+    const options = key === "sleep" ? sleepingOptions : amenities;
+    return `<div class="priority-rows">${options.map(item => {
       let level = "none";
-      if (draft.amenities.includes(item.id)) level = draft.mustHave.includes(item.id) ? "must" : "prefer";
+      if (draft[key].includes(item.id)) level = draft.mustHave.includes(item.id) ? "must" : "prefer";
       return `<fieldset class="priority-row"><legend>${icon(item.icon, 22)} ${item.label}</legend><div class="segments">
       ${[["must","Must have"],["prefer","Preferred"],["none","No preference"]].map(([value, label]) =>
-        `<label><input type="radio" name="${item.id}" value="${value}" data-ranking="amenities" ${level === value ? "checked" : ""}><span>${label}</span></label>`).join("")}
+        `<label><input type="radio" name="${item.id}" value="${value}" data-ranking="${key}" ${level === value ? "checked" : ""}><span>${label}</span></label>`).join("")}
       </div></fieldset>`;
-    }).join("")}</div>`;
+    }).join("")}</div>${key === "sleep" ? '<p id="sleep-error" class="result-missed" role="alert"></p>' : ""}`;
   }
   if (key === "areas") return `
     <div class="neighborhood-map" role="group" aria-label="Seattle neighborhoods">
@@ -600,35 +330,12 @@ function questionInput(key) {
       <label><input type="radio" name="area-priority" value="must" ${draft.mustHave.includes("areas") ? "checked" : ""}>
         <span>${icon("pin", 18)} Stay in these areas</span></label>
     </fieldset>` : ""}`;
-  if (editingDateRange) return `
-    <p class="calendar-hint" aria-live="polite">${calendarRange.start ? "Now tap the last day you’re free." : "Tap the first and last day you’re free."}</p>
-    ${calendar()}
-    <div class="window-chips" aria-label="Selected travel windows">${calendarWindows.map(range => `
-      <button type="button" data-action="remove-window" data-id="${dateKey(range)}" aria-label="Remove ${rangeLabel(range)}">${rangeLabel(range)} ${icon("close", 15)}</button>`).join("")}</div>
-    <div class="availability-length">
-      <label for="maxNights" class="input-label">Maximum nights (optional)</label>
-      <div class="budget-input"><input id="maxNights" name="maxNights" type="number" inputmode="numeric" min="1" step="1" value="${calendarMaxNights}"></div>
-    </div>`;
-
-  const summary = draft.dates.map(rangeLabel);
-  if (draft.maxNights) summary.push(`Up to ${draft.maxNights} ${draft.maxNights === 1 ? "night" : "nights"}`);
-  return `<p class="date-selection-hint" id="date-selection-hint">Choose all that work.</p>
-    <div class="option-list" role="group" aria-labelledby="date-selection-hint">
-      ${groupDateChoices.map(({ range, travelers }) => {
-        const selected = draft.dates.some(window => containsStay(window, range));
-        const names = new Intl.ListFormat("en-US").format(travelers);
-        const availability = travelers.length ? `${names} can ${travelers.length === starterResponses.length ? "all " : ""}go` : "No one else is available";
-        return `<button type="button" class="choice date-choice" data-action="toggle-date-range" data-id="${dateKey(range)}" aria-pressed="${selected}">
-          <span class="choice-copy"><strong>${shortDay.format(utcDay(range.start))} – ${shortDay.format(utcDay(range.end))}</strong><span>${availability}</span></span>
-          <span class="choice-check" aria-hidden="true">${selected ? icon("check", 13) : ""}</span>
-        </button>`;
-      }).join("")}
-    </div>
-    <button type="button" class="button button-outline view-date-calendar" data-action="choose-dates">${icon("calendar", 18)} Optional: Set your full availability</button>
-    ${summary.length ? `<p class="date-selection-hint" aria-live="polite">${summary.join(" · ")}</p>` : ""}`;
+  if (key === "maxNights") return `
+    <label for="maxNights" class="input-label">Maximum nights</label>
+    <div class="budget-input"><input id="maxNights" name="maxNights" type="number" inputmode="numeric" min="1" step="1" required value="${draft.maxNights ?? ""}"></div>`;
+  return calendar();
 }
 
-const shortDay = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 const dayName = new Intl.DateTimeFormat("en-US",{weekday:"long",month:"long",day:"numeric",year:"numeric",timeZone:"UTC"});
 const monthName = new Intl.DateTimeFormat("en-US",{month:"long",year:"numeric",timeZone:"UTC"});
 const savedDateMark = '<span class="availability-saved" aria-hidden="true"></span>';
@@ -652,18 +359,15 @@ function calendar(availabilityPreview = null) {
   const first = utcDay(calendarMonth + "-01");
   const count = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
   const {start, end} = calendarRange;
-  const editingWindows = calendarContext === "quiz";
   const display = day => day ? utcDay(day).toLocaleDateString("en-US", {month:"short", day:"numeric", timeZone:"UTC"}) : "Add date";
   const days = Array.from({length:count}, (_, i) => {
     const day = calendarMonth + "-" + String(i + 1).padStart(2, "0");
     const availability = availabilityPreview ? calendarAvailability(day, availabilityPreview) : null;
-    const inside = editingWindows ? calendarWindows.some(range => range.start < day && day < range.end) : day > start && day < end;
-    const endpoint = day === start || day === end || (editingWindows && calendarWindows.some(range => range.start === day || range.end === day));
-    return `<button type="button" class="day" data-action="day" data-id="${day}" aria-label="${dayName.format(utcDay(day))}${availability?.label ?? ""}" aria-pressed="${endpoint || (editingWindows && inside)}" data-endpoint="${endpoint}" data-inside="${inside}">
+    return `<button type="button" class="day" data-action="day" data-id="${day}" aria-label="${dayName.format(utcDay(day))}${availability?.label ?? ""}" aria-pressed="${day === start || day === end}" data-inside="${day > start && day < end}">
       ${i + 1}${availability?.marks ?? ""}</button>`;
   });
   return `<div class="calendar">
-    ${editingWindows ? "" : `<div class="range-summary" aria-live="polite"><div><small>Earliest arrival</small><strong>${display(start)}</strong></div><div><small>Latest departure</small><strong>${display(end)}</strong></div></div>`}
+    <div class="range-summary" aria-live="polite"><div><small>Earliest arrival</small><strong>${display(start)}</strong></div><div><small>Latest departure</small><strong>${display(end)}</strong></div></div>
     <div class="month-bar"><button class="round-nav" type="button" data-action="month" data-value="-1" aria-label="Previous month">${icon("back")}</button>
     <strong aria-live="polite">${monthName.format(first)}</strong><button class="round-nav forward" type="button" data-action="month" data-value="1" aria-label="Next month">${icon("back")}</button></div>
     <div class="month-grid">${["Su","Mo","Tu","We","Th","Fr","Sa"].map(day => `<span class="weekday">${day}</span>`).join("")}
@@ -692,39 +396,26 @@ function redrawCalendar(selector) {
   else drawTripDates(selector);
 }
 
-function openAvailability() {
-  setCalendar(null, "quiz");
-  const date = draft.dates[0] ?? state.tripDates;
-  if (date) calendarMonth = date.start.slice(0, 7);
-  calendarWindows = mergeWindows(draft.dates);
-  calendarMaxNights = draft.maxNights ?? "";
-  editingDateRange = true;
-  drawQuiz();
-}
-
-function canSaveAvailability() {
-  const max = Number(calendarMaxNights);
-  const validLength = calendarMaxNights === "" || (Number.isSafeInteger(max) && max > 0);
-  return validLength && !calendarRange.start;
-}
-
 function advance(skip = false) {
   const key = steps[step].key;
   if (skip) {
-    if (key === "amenities") {
-      const ids = amenities.map(item => item.id);
+    if (key === "sleep" || key === "amenities") {
+      const ids = (key === "sleep" ? sleepingOptions : amenities).map(item => item.id);
       draft.mustHave = draft.mustHave.filter(id => !ids.includes(id));
       draft.neutral = draft.neutral.filter(id => !ids.includes(id));
     }
     if (key === "areas") draft.mustHave = draft.mustHave.filter(id => id !== "areas");
-    if (key === "dates") draft.maxNights = null;
     draft[key] = structuredClone(emptyResponse[key]);
-  } else if (!canContinue() || (key === "dates" && editingDateRange)) return;
+  } else {
+    if (!canContinue()) return;
+    if (key === "dates") draft.dates = [{ ...calendarRange }];
+  }
 
-  if (!editingOneAnswer && step < steps.length - 1) {
+  if (step < steps.length - 1) {
     step++;
     drawQuiz();
   } else {
+    if (!skip) state.tripDates = {...calendarRange};
     state.response = draft;
     showResults();
   }
@@ -814,19 +505,6 @@ async function copyLink() {
 }
 
 document.addEventListener("submit", (event) => {
-  if (event.target.id === "stay-note-form") {
-    event.preventDefault();
-    const { id } = event.target.dataset;
-    const note = String(new FormData(event.target).get("note") ?? "").trim();
-    if (!state.saved.includes(id) || !note || note.length > 280) return;
-    (state.notes[id] ??= []).push(note);
-    storeState();
-    renderPage();
-    afterClose = () => main.querySelector(`[data-action="add-note"][data-id="${id}"]`)?.focus({ preventScroll: true });
-    sheet.close();
-    flash("Comment posted");
-    return;
-  }
   if (event.target.id !== "quiz") return;
   event.preventDefault();
   advance();
@@ -834,28 +512,29 @@ document.addEventListener("submit", (event) => {
 
 document.addEventListener("input", (event) => {
   const field = event.target;
-  if (field.id === "stay-note-text") {
-    field.form.querySelector('[type="submit"]').disabled = !field.value.trim();
-    return;
-  }
   if (field.id === "budget") {
     draft.budget = field.value && field.validity.valid ? field.valueAsNumber : null;
   } else if (field.id === "maxNights") {
-    calendarMaxNights = field.value;
-    sheet.querySelector('[data-action="save-availability"]').disabled = !field.validity.valid || !canSaveAvailability();
-    return;
-  } else if (field.name === "sleep-minimum") {
-    const isSleepOption = id => sleepingOptions.some(option => option.id === id);
-    draft.sleep = [field.value];
-    draft.mustHave = [...draft.mustHave.filter(id => !isSleepOption(id)), field.value];
-    draft.neutral = draft.neutral.filter(id => !isSleepOption(id));
-  } else if (field.dataset.ranking === "amenities") {
-    const id = field.name;
-    draft.amenities = draft.amenities.filter(item => item !== id);
+    draft.maxNights = field.validity.valid && Number.isSafeInteger(field.valueAsNumber) ? field.valueAsNumber : null;
+  } else if (field.dataset.ranking) {
+    const key = field.dataset.ranking, id = field.name;
+    if (key === "sleep") {
+      const error = sheet.querySelector("#sleep-error");
+      const current = sleepingOptions.find(option => draft.mustHave.includes(option.id));
+      if (field.value === "must" && current && current.id !== id) {
+        field.checked = false;
+        const previous = draft.sleep.includes(id) ? "prefer" : "none";
+        field.closest("fieldset").querySelector(`[value="${previous}"]`).checked = true;
+        error.textContent = "Only one must-have allowed.";
+        return;
+      }
+      error.textContent = "";
+    }
+    draft[key] = draft[key].filter(item => item !== id);
     draft.mustHave = draft.mustHave.filter(item => item !== id);
     draft.neutral = draft.neutral.filter(item => item !== id);
     if (field.value === "none") draft.neutral.push(id);
-    else draft.amenities.push(id);
+    else draft[key].push(id);
     if (field.value === "must") draft.mustHave.push(id);
   } else if (field.name === "area-priority") {
     draft.mustHave = draft.mustHave.filter(item => item !== "areas");
@@ -864,23 +543,7 @@ document.addEventListener("input", (event) => {
   sheet.querySelector('[type="submit"]').disabled = !canContinue();
 });
 
-document.addEventListener("keydown", event => {
-  if (event.key !== "Escape") return;
-  if (rankDrag) {
-    finishRankingDrag(false);
-    event.preventDefault();
-    return;
-  }
-  const filter = main.querySelector(".saved-filter-group[open]");
-  if (!filter) return;
-  filter.open = false;
-  filter.querySelector("summary").focus();
-  event.preventDefault();
-});
-
 document.addEventListener("click", (event) => {
-  const openFilter = main.querySelector(".saved-filter-group[open]");
-  if (openFilter && event.target.closest(".saved-filter-group") !== openFilter) openFilter.open = false;
   const button = event.target.closest("[data-action]");
   if (!button) return;
   const { action, id, value } = button.dataset;
@@ -894,36 +557,12 @@ document.addEventListener("click", (event) => {
     case "trip":
       openSheet(`${sheetHeader("Trip details")}<div class="sheet-body"><p>Seattle, Washington · ${state.tripDates ? rangeLabel(state.tripDates) + " · " : ""}4 guests</p><div class="travelers-list">${[...starterResponses, state.response ?? emptyResponse].map(person => `<div>${avatar(person)}<strong>${person.name}</strong><span>${person.name === "You" && !state.response ? "Response pending" : "Responded"}</span></div>`).join("")}</div></div><div class="sheet-footer detail-footer"><button class="button button-primary" data-action="quiz">${state.response ? "Edit my preferences" : "Add my preferences"}</button></div>`);
       break;
+    case "find": showEntry(); break;
     case "close": sheet.close(); break;
     case "quiz": startQuiz(); break;
-    case "toggle-date-range": {
-      const [start, end] = id.split("/");
-      const choice = { start, end };
-      draft.dates = draft.dates.some(window => containsStay(window, choice))
-        ? removeWindow(draft.dates, choice)
-        : mergeWindows([...draft.dates, choice]);
-      drawQuiz(`[data-action="toggle-date-range"][data-id="${id}"]`);
-      break;
-    }
-    case "choose-dates": openAvailability(); break;
-    case "close-date-calendar":
-      editingDateRange = false;
-      drawQuiz('[data-action="choose-dates"]');
-      break;
-    case "save-availability": {
-      if (!canSaveAvailability()) break;
-      draft.maxNights = calendarMaxNights === "" ? null : Number(calendarMaxNights);
-      draft.dates = calendarWindows;
-      editingDateRange = false;
-      drawQuiz('[data-action="choose-dates"]');
-      break;
-    }
-    case "edit-dates": startQuiz("dates"); break;
-    case "edit-length": startQuiz("dates"); openAvailability(); break;
-    case "continue-quiz":
-      event.preventDefault();
-      advance();
-      break;
+    case "edit-dates": startQuiz(steps.length - 1); break;
+    case "edit-length": startQuiz(steps.findIndex(question => question.key === "maxNights")); break;
+    case "matches": showResults(); break;
     case "skip": advance(true); break;
     case "back": step--; drawQuiz(); break;
     case "area":
@@ -942,21 +581,7 @@ document.addEventListener("click", (event) => {
       redrawCalendar(`[data-action="month"][data-value="${value}"]`);
       break;
     }
-    case "remove-window":
-      calendarWindows = calendarWindows.filter(range => dateKey(range) !== id);
-      drawQuiz('[data-action="day"][aria-pressed="true"], [data-action="save-availability"]');
-      break;
     case "day":
-      if (calendarContext === "quiz") {
-        const first = calendarRange.start;
-        if (first && first !== id) {
-          const range = first < id ? { start: first, end: id } : { start: id, end: first };
-          calendarWindows = mergeWindows([...calendarWindows, range]);
-        }
-        calendarRange = { start: first ? "" : id, end: "" };
-        redrawCalendar(`[data-action="day"][data-id="${id}"]`);
-        break;
-      }
       if (!calendarRange.start || calendarRange.end || id <= calendarRange.start) calendarRange = { start: id, end: "" };
       else calendarRange.end = id;
       redrawCalendar(`[data-action="day"][data-id="${id}"]`);
@@ -991,81 +616,27 @@ document.addEventListener("click", (event) => {
       if (wasSaved) {
         state.saved = state.saved.filter(item => item !== id);
         delete state.savedDates[id];
-        state.ranking = state.ranking.filter(item => item !== id);
       } else {
         const row = findStayRow(id);
         if (!row) break;
         state.saved.push(id);
         state.savedDates[id] = row.dates;
-        state.savedBy[id] = "You";
       }
       storeState();
       renderPage(button.dataset);
       flash(wasSaved ? "Removed from wishlist" : "Saved to wishlist");
       break;
     }
-    case "choose-contributor":
-    case "choose-sort": {
-      const isSort = action === "choose-sort";
-      if (isSort) {
-        if (savedSort !== value) savedDirection = savedSortOptions[value].defaultDirection;
-        savedSort = value;
-      } else contributor = value;
-      renderPage({ action: isSort ? "sort-saved" : "filter-contributor" });
-      break;
-    }
-    case "sort-direction":
-      savedDirection = value;
-      renderPage({ action: "sort-saved" });
-      break;
-    case "clear-contributor":
-      contributor = "";
-      renderPage({ action: "filter-contributor" });
-      break;
-    case "add-note": {
-      const listing = listings.find(item => item.id === id);
-      if (listing && state.saved.includes(id)) showAddNote(listing);
-      break;
-    }
-    case "rank-stays":
-      rankingDraft = [...new Set([...state.ranking.filter(id => state.saved.includes(id)), ...state.saved])];
-      showRanking();
-      break;
-    case "move-rank": {
-      const index = rankingDraft.indexOf(id);
-      const next = index + Number(value);
-      if (index < 0 || next < 0 || next >= rankingDraft.length) break;
-      [rankingDraft[index], rankingDraft[next]] = [rankingDraft[next], rankingDraft[index]];
-      refreshRanking(id, value);
-      break;
-    }
-    case "save-ranking":
-      state.ranking = rankingDraft;
-      savedSort = "personal";
-      savedDirection = savedSortOptions.personal.defaultDirection;
-      storeState();
-      renderPage();
-      afterClose = () => main.querySelector('[data-action="rank-stays"]')?.focus({ preventScroll: true });
-      sheet.close();
-      flash("Ranking saved");
-      break;
-    case "vote": {
-      const wasOpen = main.querySelector(`#votes-${id}`)?.open;
+    case "vote":
       state.votes[id] = state.votes[id] === value ? null : value;
       storeState();
       renderPage(button.dataset);
-      if (wasOpen) main.querySelector(`#votes-${id}`).open = true;
       break;
-    }
     case "reset":
       state = structuredClone(defaults);
-      rankingDraft = null;
       activeTab = "saved";
-      contributor = "";
-      savedSort = "match";
-      savedDirection = savedSortOptions.match.defaultDirection;
       storeState();
-      renderPage({ action: "quiz" });
+      renderPage({ action: "find" });
       window.scrollTo({ top: 0, behavior: "instant" });
       flash("Demo reset");
       break;
@@ -1080,8 +651,6 @@ sheet.addEventListener("click", (event) => {
   if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) sheet.close();
 });
 sheet.addEventListener("close", () => {
-  finishRankingDrag(false);
-  rankingDraft = null;
   document.body.classList.remove("modal-open");
   if (afterClose) afterClose();
   else if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
